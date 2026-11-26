@@ -1,0 +1,54 @@
+# Prototype config: Vanguard Sortie II (no launcher before; theme from the mockup).
+[game]
+name = "Vanguard Sortie II"
+exe = "VanguardSortieII.exe"
+user_dir = "Vanguard Sortie II"
+registry_key = "VanguardSortieII"
+launcher_ini = "vs2_launcher.ini"
+
+[[disc]]
+serial = ""
+label = { en = "Disc", pt = "Disco" }
+
+[game_language]
+values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語" } ]
+
+[art]
+background = "launcher_art/background.jpg"
+wordmark = ["VANGUARD SORTIE", "II"]
+
+[theme]
+surface = "#12171a"
+field = "#0b0d0f"
+foreground = "#dfe5e8"
+muted = "#a3b0b8"
+border = "#3e4f5b"
+bevel = "#3e4f5b"
+selection = "#21303a"
+selection_line = "#ec8040"
+selection_ink = "#dfe5e8"
+tab = "#21303a"
+tab_ink = "#dfe5e8"
+bar = "#ec8040"
+primary = "#ec8040"
+on_primary = "#0b0d0f"
+success = "#86d494"
+warning = "#e9b955"
+danger = "#f07462"
+font_display = "../fonts/PixelifySans.ttf"
+font_body = "../fonts/PixelifySans.ttf"
+font_display_family = "Pixelify Sans"
+font_body_family = "Pixelify Sans"
+frame_corners = true
+
+[theme.title]
+background = "#0b0d0f"
+foreground = "#dfe5e8"
+muted = "#a3b0b8"
+focus = "#21303a"
+accent = "#ec8040"
+on_accent = "#0b0d0f"
+border = "#3e4f5b"
+
+[support]
+kofi = "https://ko-fi.com/maliquem"

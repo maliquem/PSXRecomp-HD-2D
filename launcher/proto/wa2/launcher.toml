@@ -1,0 +1,67 @@
+# Prototype config: Savage Arms 2.
+[game]
+name = "Savage Arms 2"
+exe = "SavageArms2.exe"
+user_dir = "Savage Arms 2"
+registry_key = "SavageArms2"
+launcher_ini = "sa2_launcher.ini"
+
+[[disc]]
+serial = "SCPS-10089"
+label = { en = "Disc 1", pt = "Disco 1" }
+
+[[disc]]
+serial = "SCPS-10090"
+label = { en = "Disc 2", pt = "Disco 2" }
+
+[game_language]
+values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語" } ]
+ini = "WA2_TEXT"
+
+[achievements]
+ra_game_id = 11313
+
+[features]
+pad_capture = false
+
+[art]
+background = "launcher_art/background.jpg"
+wordmark = ["SAVAGE ARMS", "2"]
+
+[theme]
+surface = "#283838"
+field = "#203028"
+foreground = "#e9e9e1"
+text_shadow = "#101818"
+muted = "#c0ccc6"
+border = "#604818"
+bevel = "#c1a170"
+selection = "#506060"
+selection_line = "#c1a170"
+selection_ink = "#ffffff"
+tab = "#506060"
+tab_ink = "#ffffff"
+bar = "#8a7448"
+primary = "#c1a170"
+on_primary = "#101818"
+success = "#80f980"
+warning = "#f0c060"
+danger = "#ff7060"
+font_display = "../fonts/PixelifySans.ttf"
+font_body = "../fonts/DotGothic16-Regular.ttf"
+font_display_family = "Pixelify Sans"
+font_body_family = "DotGothic16"
+frame_border = 2
+frame_bevel = 1
+
+[theme.title]
+background = "#0f1716"
+foreground = "#ece8dc"
+muted = "#cfc6ab"
+focus = "#2e4543"
+accent = "#e3b77e"
+on_accent = "#0f1716"
+border = "#b08f5c"
+
+[support]
+kofi = "https://ko-fi.com/maliquem"

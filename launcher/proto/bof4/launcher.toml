@@ -1,0 +1,75 @@
+# Prototype config: Wyrmbreath IV. The real one moves to the game repo
+# (launcher/launcher.toml) at the switch step of the plan.
+[game]
+name = "Wyrmbreath IV"
+exe = "WyrmbreathIV.exe"
+user_dir = "Wyrmbreath IV"
+registry_key = "WyrmbreathIV"
+launcher_ini = "bof4_launcher.ini"
+
+[[disc]]
+serial = "SLUS-01324"
+label = { en = "Disc", pt = "Disco" }
+
+[install]
+kit = "kit/kit_build.py"
+python = "kit/python/python.exe"
+
+[game_language]
+values = [ { id = "en", label = "English" }, { id = "pt-BR", label = "Português (Brasil)" } ]
+
+[update]
+repo = "maliquem/Wyrmbreath-IV"
+key = "launcher/update-key.pub"
+
+[achievements]
+ra_game_id = 0
+
+[features]
+hacks = true
+pad_capture = true
+
+[art]
+background = "launcher_art/background.jpg"
+logo = "launcher_art/logo.png"
+
+[theme]
+surface = "#b5ad8c"
+field = "#a39b78"
+foreground = "#393939"
+text_shadow = "#9c9c7b"
+muted = "#4f4a3e"
+border = "#634a5a"
+bevel = "#ded6ad"
+selection = "#d8b07c"
+selection_line = "#dd5765"
+selection_ink = "#c4362f"
+tab = "#3a3436"
+tab_ink = "#efe8cf"
+bar = "#848c73"
+primary = "#634a5a"
+on_primary = "#efe8cf"
+success = "#3d6a31"
+warning = "#97560f"
+danger = "#b0322a"
+font_display = "../fonts/DotGothic16-Regular.ttf"
+font_body = "../fonts/DotGothic16-Regular.ttf"
+font_display_family = "DotGothic16"
+font_body_family = "DotGothic16"
+cursor = "triangle"
+# Kept from the original launcher on purpose (her decision, plan section 3).
+allow_low_contrast = ["muted/surface", "selection_ink/selection", "foreground/field"]
+frame_border = 3
+frame_bevel = 2
+
+[theme.title]
+background = "#1d131e"
+foreground = "#efe8cf"
+muted = "#cfc2a4"
+focus = "#3d2647"
+accent = "#d3803b"
+on_accent = "#1d131e"
+border = "#6b4a73"
+
+[support]
+kofi = "https://ko-fi.com/maliquem"

@@ -300,6 +300,32 @@ Passa quando:
 
 Se o item 2 ou o 4 não fechar, para e volta para ela antes de seguir.
 
+### Resultado do protótipo (2026-11-26)
+
+1. Passa. MSVC (rustc 1.99.1) pela fila, os dois `.c` do framework no
+   `build.rs`. `--selftest controls DIR`: o `keybinds.ini` de uma build real
+   volta byte a byte depois de ler e gravar, e trocar um botão muda uma linha
+   só. O `[KeyMap]` do `config.ini` é reescrito pelo C no formato dele (pode
+   mudar de lugar na primeira gravação) e fica estável depois; o launcher C++
+   usa o mesmo C, então o formato é o mesmo.
+2. Feito, falta conferir com um controle de verdade: thread SDL3 só com
+   gamepad (SDL 3.4.20 do `sdl3-sys`, o framework fixa 3.4.10), D-pad e
+   analógico com repetição, A/B, LB/RB nas abas; só age com a janela em foco.
+3. Passa nas fotos: fontes no grade de 16 pixels do dispositivo, logo ampliado
+   por fator inteiro (vizinho mais próximo) ou reduzido quando não cabe.
+4. Passa: a janela escondida só ganha tamanho de verdade depois de um
+   `resize`; aí desenha e grava. 2560×1600 na escala 2.
+5. Medido sozinho na fila, 5 vezes cada, BoF4:
+
+   | | GPUI | C++ |
+   |---|---|---|
+   | exe | 26,4 MB | 7,3 MB |
+   | `--shot` até o PNG | 0,71 s | 2,06 s |
+   | memória (pico) | 122 MB | 131 MB |
+
+   O exe maior é o GPUI e o DirectX dele. CPU parada não foi medida: precisa
+   da janela visível na tela dela.
+
 ---
 
 ## 6. Ordem do porte
