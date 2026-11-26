@@ -1,0 +1,18 @@
+# psxrecomp user settings - written by the launcher. Safe to hand-edit.
+# Overrides the bundled game.toml; the command line overrides this file.
+
+[video]
+
+[audio]
+
+[hotkeys]
+rewind_pad = 1272
+save_state_menu_pad = 2040
+fast_forward_pad = 33555432
+fast_forward_toggle_pad = 0
+
+[disc]
+path = "D:/Games/Wild Arms 2 (USA)/Wild Arms 2 (USA) (Disc 1).cue"
+
+[launcher]
+skip_launcher = true

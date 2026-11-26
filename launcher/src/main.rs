@@ -1,20 +1,32 @@
 //! PSXRecomp launcher. Each game's build makes its own exe from this crate
 //! (see build.rs); there is no game picker.
 //!
-//! Test switches:
-//!   --shot OUT.png      draw one frame with the window hidden, save it, quit
-//!   --state N           0 = title, 1 = settings (before --keys)
-//!   --keys a,b,c        up down left right confirm back tabprev tabnext
-//!   --lang en|pt        interface language instead of the system's
-//!   --game-dir DIR      game folder (art paths are relative to it); default: the exe's folder
-//!   --selftest controls DIR   keybinds.ini / config.ini round trip through the framework C
+//! The old launchers' command line, same switches and exit codes:
+//!   [--play] [--game-dir DIR]     play at once / the game folder (default: the exe's)
+//!   --uninstall                   Windows' Installed apps entry runs this
+//!   --install CUE                 the first setup from this disc
+//!   --steam-root DIR --update-api URL --cloud-home DIR   stand-ins for tests
+//!   --shot OUT.png                draw one frame with the window hidden, save it, quit
+//!   --state N                     0 = title, 1 = settings (before --keys)
+//!   --keys a,b,c                  up down left right confirm back tabprev tabnext
+//!   --dry-run                     never write the player's files; --shot and --state
+//!                                 imply it unless --allow-writes (a copy of the folder)
+//!   --lang en|pt                  interface language instead of the system's
+//!   --selftest NAME [ARG]         see selftest.rs; exits with its code
+//! Unknown switches are ignored, as before.
 
 #![windows_subsystem = "windows"]
 
+mod disc;
 mod ffi;
+mod files;
 mod game;
 mod pad;
+mod platform;
+mod selftest;
+mod states;
 mod ui;
+mod userdata;
 
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
@@ -25,13 +37,20 @@ use ui::text::Lang;
 use ui::{LauncherView, Screen};
 
 #[derive(Default)]
+#[allow(dead_code)] // play, install, uninstall and the stand-ins: read by the screens of the next steps
 struct Args {
     shot: Option<PathBuf>,
     state: u32,
     keys: Vec<Nav>,
     lang: Option<Lang>,
     game_dir: Option<PathBuf>,
-    selftest_controls: Option<PathBuf>,
+    play: bool,
+    dry_run: bool,
+    install: Option<PathBuf>,
+    uninstall: bool,
+    steam_root: Option<PathBuf>,
+    update_api: Option<String>,
+    cloud_home: Option<PathBuf>,
 }
 
 fn parse_nav(name: &str) -> Result<Nav> {
@@ -50,10 +69,19 @@ fn parse_nav(name: &str) -> Result<Nav> {
 
 fn parse_args() -> Result<Args> {
     let mut args = Args::default();
+    let mut allow_writes = false;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         let mut value = || it.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
+            "--play" => args.play = true,
+            "--dry-run" => args.dry_run = true,
+            "--allow-writes" => allow_writes = true,
+            "--uninstall" => args.uninstall = true,
+            "--install" => args.install = Some(value()?.into()),
+            "--steam-root" => args.steam_root = Some(value()?.into()),
+            "--update-api" => args.update_api = Some(value()?),
+            "--cloud-home" => args.cloud_home = Some(value()?.into()),
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
@@ -70,27 +98,35 @@ fn parse_args() -> Result<Args> {
                 })
             }
             "--game-dir" => args.game_dir = Some(value()?.into()),
-            "--selftest" => {
-                let what = value()?;
-                if what != "controls" {
-                    bail!("--selftest {what}: only 'controls' exists");
-                }
-                args.selftest_controls = Some(value()?.into());
-            }
-            other => bail!("unknown argument {other}"),
+            _ => {}
         }
+    }
+    // a test never writes the player's files (--allow-writes: a copy of the folder)
+    if (args.shot.is_some() || args.state != 0) && !allow_writes {
+        args.dry_run = true;
     }
     Ok(args)
 }
 
+/// `--selftest NAME [ARG]`, looked for before anything else; `--game-dir`
+/// anywhere on the line is its folder (default: the current one).
+fn selftest_requested() -> Option<i32> {
+    let argv: Vec<String> = std::env::args().collect();
+    let i = argv.iter().position(|a| a == "--selftest")?;
+    let what = argv.get(i + 1)?;
+    let arg = argv.get(i + 2).filter(|a| !a.starts_with('-')).map(String::as_str);
+    let dir = argv.windows(2).filter(|w| w[0] == "--game-dir").last().map_or(".", |w| w[1].as_str());
+    Some(selftest::run(&game::config(), what, arg, std::path::Path::new(dir)))
+}
+
 fn main() {
     ffi::use_utf8_paths();
+    if let Some(code) = selftest_requested() {
+        std::process::exit(code);
+    }
     let args = parse_args();
-    let quiet = args.as_ref().map_or(true, |a| a.shot.is_some() || a.selftest_controls.is_some());
-    let result = args.and_then(|args| match &args.selftest_controls {
-        Some(dir) => ffi::selftest_controls(dir),
-        None => run(args),
-    });
+    let quiet = args.as_ref().map_or(true, |a| a.shot.is_some());
+    let result = args.and_then(run);
     if let Err(e) = result {
         // Test runs read stderr; a player who double-clicked gets a message box.
         eprintln!("{e:#}");

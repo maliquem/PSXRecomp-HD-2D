@@ -6,6 +6,9 @@ exe = "WyrmbreathIV.exe"
 user_dir = "Wyrmbreath IV"
 registry_key = "WyrmbreathIV"
 launcher_ini = "bof4_launcher.ini"
+description = "Wyrmbreath IV: Breath of Fire IV, recompiled for PC"
+repo = "maliquem/Wyrmbreath-IV"
+player_files = ["bof4_graphics.txt", "bof4_controls.txt", "bof4_mouse.txt", "bof4_mouse_lists.txt", "bof4_icons.txt", "bof4_autobattle.txt", "bof4_cheats.txt", "bof4_difficulty.txt", "bof4_newgame.txt"]
 
 [[disc]]
 serial = "SLUS-01324"

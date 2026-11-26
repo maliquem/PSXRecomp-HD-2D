@@ -5,6 +5,9 @@ exe = "SavageArms2.exe"
 user_dir = "Savage Arms 2"
 registry_key = "SavageArms2"
 launcher_ini = "sa2_launcher.ini"
+description = "Savage Arms 2: Wild Arms 2nd Ignition, recompiled for PC"
+repo = "maliquem/savagearms2"
+player_files = ["wa2_graphics.txt", "wa2_controls.txt"]
 
 [[disc]]
 serial = "SCPS-10089"

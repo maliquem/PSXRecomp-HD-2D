@@ -30,6 +30,15 @@ pub struct GameSection {
     pub user_dir: String,
     pub registry_key: String,
     pub launcher_ini: String,
+    /// The game's own player files next to launcher_ini (graphics, controls...):
+    /// copied into the player's folder on the first run.
+    #[serde(default)]
+    pub player_files: Vec<String>,
+    /// The Start menu shortcut's description.
+    pub description: String,
+    /// "owner/name" on GitHub, for Installed apps' link; empty: none.
+    #[serde(default)]
+    pub repo: String,
 }
 
 #[derive(serde::Deserialize, Clone, Debug)]

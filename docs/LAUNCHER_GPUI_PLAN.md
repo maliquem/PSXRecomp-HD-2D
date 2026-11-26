@@ -345,6 +345,22 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
 1. **Núcleo sem tela:** `launcher.toml`, arquivos do jogador, FFI, CLI,
    `--selftest` (disc, files, userdata, controls, restamp) e os testes de ouro
    da seção 4.
+   *Feito (2026-11-26):* `files/` (ini e settings.toml editados no lugar),
+   `disc.rs`, `userdata.rs`, `states.rs`, `platform.rs`, `selftest.rs` e a
+   linha de comando inteira do C++. Testes de ouro em `launcher/tests/fixtures`
+   (arquivos do C++ do BoF4 e do WA2, chave e token trocados por falsos) e
+   `launcher/tests/compare_cpp.py`, que roda cada selftest nos dois launchers:
+   saída, código de saída e arquivos iguais. Diferenças aceitas: um
+   settings.toml em CRLF fica em CRLF (o C++ passava tudo para LF); um
+   disco que dá boot de subpasta tem serial `SCPS-10089` (o C++ do BoF4
+   dizia `EXE\SCPS-10089`); o arquivo do launcher sem uma chave fica sem ela
+   (o C++ escrevia todas com o padrão; a falta é lida como o padrão). Ficam
+   para a etapa 3, com as telas que os usam: o visual de gráficos
+   (`bof4_graphics.txt`, `[visual] enhanced_look` no selftest files) e o
+   modelo de controles do BoF4 (o selftest controls de hoje é a ida e volta
+   de keybinds/config.ini pelo C do framework). `PSX_LAUNCHER_TEST_*` (aceitando
+   `BOF4_TEST_*`) entra com o controle, a Steam e o login, que são quem os lê;
+   `remove_after_exit` entra com o desinstalar (etapa 2).
 2. **Início e Instalar:** Jogar com `--no-launcher`, detecção do disco (um ou
    dois), passo de idioma do jogo (os três), kit escondido com progresso, desinstalar.
 3. **Configurações e Teclas:** linhas fixas com valor mudando no lugar, captura

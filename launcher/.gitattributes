@@ -1,2 +1,2 @@
 # The selftest compares these byte for byte with what the C writes.
-tests/fixtures/* -text
+tests/fixtures/** -text

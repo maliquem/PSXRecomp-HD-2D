@@ -5,6 +5,8 @@ exe = "VanguardSortieII.exe"
 user_dir = "Vanguard Sortie II"
 registry_key = "VanguardSortieII"
 launcher_ini = "vs2_launcher.ini"
+description = "Vanguard Sortie II: Front Mission 2, recompiled for PC"
+player_files = []
 
 [[disc]]
 serial = ""

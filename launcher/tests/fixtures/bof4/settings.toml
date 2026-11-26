@@ -1,0 +1,69 @@
+# psxrecomp user settings - written by the launcher. Safe to hand-edit.
+# Overrides the bundled game.toml; the command line overrides this file.
+
+[video]
+renderer          = "sdl_gpu"
+supersampling     = 5
+internal_resolution = "1080p"
+dynamic_resolution = false
+dynamic_resolution_min = "720p"
+window_width      = 960
+antialiasing      = false
+texture_filtering = "nearest"
+fmv_filter        = "nearest"
+geometry_correction   = true
+perspective_texturing = true
+crt_filter        = "raw"
+scanlines         = false
+scanline_strength = 0.5
+fast_boot         = false
+bios_hle          = true
+fullscreen        = 0
+render_thread = true
+present_thread = false
+frame_generation = false
+hdr = true
+vsync             = "immediate"
+frame_interpolation = false
+frame_interpolation_fps = 0
+aspect_ratio      = "4:3"
+rewind            = false
+rewind_depth      = 50
+rewind_interval   = 15
+
+[audio]
+frequency = 44100
+spu_hq = true
+
+[hotkeys]
+rewind_pad = 1272
+save_state_menu_pad = 2040
+fast_forward_toggle_pad = 0
+
+[launcher]
+skip_launcher = true
+
+[disc]
+path = "hacks/Breath of Fire IV (hacks).cue"
+
+[memcard]
+dir     = "D:/Games/BreathOfFire4Recomp/saves"
+card1   = "D:/Games/BreathOfFire4Recomp/saves/card1.mcd"
+card2   = "D:/Games/BreathOfFire4Recomp/saves/card2.mcd"
+enable1 = true
+enable2 = true
+
+[controller]
+p1_device = "0300fa675e0400008e02000010017801"
+p1_mode   = "analog"
+p1_deadzone = 3276
+p2_deadzone = 3276
+p3_deadzone = 3276
+p4_deadzone = 3276
+p5_deadzone = 3276
+multitap  = true
+multitap_analog = true
+deadzone  = 3276
+
+[localization]
+language = "en"
