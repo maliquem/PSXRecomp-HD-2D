@@ -142,7 +142,6 @@ pub fn disc_in_slot(game: &GameConfig, cue: &Path, slot: usize) -> DiscCheck {
     let mut d = disc::check_disc(cue, &serials);
     if d.status == Status::Ok && d.disc != slot + 1 {
         d.status = Status::WrongGame;
-        d.detail = format!("This is disc {}: choose disc {} here.", d.disc, slot + 1);
     }
     d
 }

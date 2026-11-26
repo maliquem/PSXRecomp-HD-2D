@@ -216,7 +216,7 @@ impl LauncherView {
                     self.open_setup(flow::Step::Disc);
                 }
             }
-            MenuItem::More => self.open_more(),
+            MenuItem::More => self.open_more(cx),
             MenuItem::Quit => cx.quit(),
             _ => self.notice = Some(self.text().not_yet),
         }

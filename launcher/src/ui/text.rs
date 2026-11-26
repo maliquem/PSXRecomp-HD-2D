@@ -149,6 +149,8 @@ pub struct Text {
     pub uninstall: &'static str,
     pub test_nothing_removed: &'static str,
     pub close_game_first: &'static str,
+    pub shortcut_failed: &'static str,
+    pub entry_failed: &'static str,
     pub kofi: &'static str,
 }
 
@@ -255,6 +257,8 @@ pub static EN: Text = Text {
     uninstall: "Uninstall",
     test_nothing_removed: "Test run: nothing is removed",
     close_game_first: "Close the game first",
+    shortcut_failed: "The Start menu shortcut could not be made",
+    entry_failed: "Windows did not take the entry in Installed apps",
     kofi: "Buy me a coffee",
 };
 
@@ -361,6 +365,8 @@ pub static PT: Text = Text {
     uninstall: "Desinstalar",
     test_nothing_removed: "Teste: nada é apagado",
     close_game_first: "Feche o jogo primeiro",
+    shortcut_failed: "Não deu para criar o atalho no menu Iniciar",
+    entry_failed: "O Windows não aceitou a entrada em Aplicativos instalados",
     kofi: "Me pague um café",
 };
 

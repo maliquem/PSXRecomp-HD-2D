@@ -345,7 +345,7 @@ impl LauncherView {
 
     pub(super) fn render_more(&self, p: &Palette, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let t = self.text();
-        let size = size_text(self.flow.installed_size, self.lang());
+        let size = self.flow.installed_size.map_or_else(|| "…".to_string(), |b| size_text(b, self.lang()));
         let uninstall = self.can_uninstall().then(|| {
             div()
                 .mb(px(34.))
@@ -369,7 +369,7 @@ impl LauncherView {
             Modal::Message { title, text } => ((*title).into(), text.clone(), None, vec![self.button(p, Act::MessageOk, t.ok, Kind::Primary, cx)]),
             Modal::Uninstall { delete_all } => {
                 let pl = &self.flow.player;
-                let size = size_text(self.flow.installed_size, self.lang());
+                let size = self.flow.installed_size.map_or_else(|| "…".to_string(), |b| size_text(b, self.lang()));
                 let text = if pl.files_own_dir() {
                     fill(t.uninstall_text, &[("size", &size), ("dir", &pl.udir.display().to_string())])
                 } else {

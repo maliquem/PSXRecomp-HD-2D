@@ -121,7 +121,8 @@ pub struct Flow {
     pub quit_after_install: bool,
     /// `--uninstall`: Cancel quits too.
     pub uninstall_cli: bool,
-    pub installed_size: u64,
+    /// None while it is being counted.
+    pub installed_size: Option<u64>,
 }
 
 impl Flow {
@@ -140,7 +141,7 @@ impl Flow {
             toast_count: 0,
             quit_after_install: false,
             uninstall_cli: false,
-            installed_size: 0,
+            installed_size: None,
         }
     }
 }
@@ -349,7 +350,8 @@ impl LauncherView {
         p.save(&self.game);
         if p.package && !p.dry_run {
             if let Err(e) = userdata::register_app(&self.game, &p.game_dir, version(), None, None) {
-                self.show_toast(e, cx);
+                let t = self.text();
+                self.show_toast(if e == userdata::RegisterError::Shortcut { t.shortcut_failed } else { t.entry_failed }, cx);
             }
         }
     }
@@ -448,7 +450,8 @@ impl LauncherView {
             self.flow.install_step = true;
             self.open_setup(Step::Install);
         }
-        if self.flow.step + 1 == self.steps().len() && !self.flow.player.setup_done() {
+        // `--install` builds only; the player still goes through setup on first open, as in the C++
+        if self.flow.step + 1 == self.steps().len() && !self.flow.player.setup_done() && !self.flow.quit_after_install {
             self.finish_setup(cx);
         }
         let mut install = Install::new(Phase::Run);
@@ -483,6 +486,8 @@ impl LauncherView {
     fn install_tick(&mut self, cx: &mut Context<Self>) -> bool {
         let build = self.flow.player.game_dir.join("build");
         let i = &mut self.flow.install;
+        // asked before reading, so the kit's last line is read even when it ends in between
+        let ended = i.process.as_ref().and_then(|p| p.exit_code());
         if let Ok(bytes) = std::fs::read(build.join("progress.txt")) {
             match kit::read_progress(&String::from_utf8_lossy(&bytes)) {
                 Some(Progress::Percent(pct, what)) => {
@@ -498,7 +503,7 @@ impl LauncherView {
             i.log = kit::log_tail(&log).into_iter().map(SharedString::from).collect();
         }
         cx.notify();
-        let Some(code) = i.process.as_ref().and_then(|p| p.exit_code()) else { return true };
+        let Some(code) = ended else { return true };
         i.process = None;
         let p = &mut self.flow.player;
         p.find_game_exe(&self.game);
@@ -619,10 +624,19 @@ impl LauncherView {
         false
     }
 
-    pub(super) fn open_more(&mut self) {
+    pub(super) fn open_more(&mut self, cx: &mut Context<Self>) {
         self.screen = Screen::More;
         self.flow.act_focus = 0;
-        self.flow.installed_size = userdata::folder_bytes(&self.flow.player.game_dir);
+        self.flow.installed_size = None;
+        let dir = self.flow.player.game_dir.clone();
+        cx.spawn(async move |this, cx| {
+            let bytes = cx.background_spawn(async move { userdata::folder_bytes(&dir) }).await;
+            let _ = this.update(cx, |view, cx| {
+                view.flow.installed_size = Some(bytes);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn uninstall_now(&mut self, cx: &mut Context<Self>) {
@@ -631,8 +645,15 @@ impl LauncherView {
         if self.flow.player.dry_run {
             return self.show_toast(t.test_nothing_removed, cx);
         }
+        if !self.can_uninstall() {
+            return;
+        }
         if self.flow.game_run.is_some() {
             return self.show_toast(t.close_game_first, cx);
+        }
+        // the kit would go on writing into what is being removed
+        if let Some(kit) = self.flow.install.process.take() {
+            kit.stop();
         }
         let p = &self.flow.player;
         let Ok(me) = std::env::current_exe() else { return };
@@ -696,8 +717,12 @@ impl LauncherView {
 
     /// `--uninstall`, from Installed apps: the question alone; Cancel quits.
     pub fn uninstall_cli(&mut self, cx: &mut Context<Self>) {
+        // a dev folder is never removed, whoever asks
+        if !self.can_uninstall() {
+            return cx.quit();
+        }
         self.flow.uninstall_cli = true;
-        self.open_more();
+        self.open_more(cx);
         self.act(Act::Uninstall, cx);
     }
 
@@ -727,10 +752,13 @@ impl LauncherView {
                 self.flow.install = install;
                 self.flow.act_focus = if n == 6 { 1 } else { 0 };
             }
-            8 => self.open_more(),
-            9 => {
-                self.open_more();
-                self.act(Act::Uninstall, cx);
+            8 | 9 => {
+                self.open_more(cx);
+                // the photo is taken on the first frame: the size is counted now
+                self.flow.installed_size = Some(userdata::folder_bytes(&self.flow.player.game_dir));
+                if n == 9 {
+                    self.act(Act::Uninstall, cx);
+                }
             }
             10 => self.flow.launching = true,
             _ => {}

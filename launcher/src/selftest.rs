@@ -132,7 +132,7 @@ fn selftest_userdata(game: &GameConfig, dir: &Path) -> i32 {
     println!(
         "register={} {} registered={}",
         reg.is_ok() as i32,
-        reg.err().unwrap_or_default(),
+        reg.err().map(|e| format!("{e:?}")).unwrap_or_default(),
         userdata::is_registered(game, Some(&key)) as i32
     );
     println!("shortcut={}", lnk.is_file() as i32);

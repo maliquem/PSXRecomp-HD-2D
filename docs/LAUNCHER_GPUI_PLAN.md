@@ -379,7 +379,11 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    não o tem). Ficam para a etapa 4: refazer os carimbos dos states depois de
    montar. Ficam para a etapa 6: a imagem dos Mods, Steam e Arte em Mais…, os
    passos de RetroAchievements, Backup, Steam e Mods do setup e o START do
-   controle.
+   controle. Ficam para a etapa 4, com o Update, que mexe no kit: o status e o
+   motivo de erro que o kit escreve no progress.txt vêm em inglês e aparecem
+   assim na interface pt. A janela some 1,5 s depois do Jogar (o C++ escondia na
+   hora) para a cobertura "Abrindo…" aparecer enquanto o jogo abre. `--install`
+   só monta e não conclui o setup, como no C++.
 3. **Configurações e Teclas:** linhas fixas com valor mudando no lugar, captura
    do controle.
 4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma

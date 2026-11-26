@@ -302,6 +302,12 @@ pub fn folder_bytes(dir: &Path) -> u64 {
     files + list(dir, true).iter().map(|d| dir.join(d)).filter(|d| !is_link(d)).map(|d| folder_bytes(&d)).sum::<u64>()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RegisterError {
+    Shortcut,
+    Entry,
+}
+
 /// The entry in Windows' Installed apps and the Start menu shortcut. `key`
 /// and `start_menu` stand in for the real ones in tests.
 pub fn register_app(
@@ -310,7 +316,7 @@ pub fn register_app(
     version: &str,
     key: Option<&str>,
     start_menu: Option<&Path>,
-) -> Result<(), String> {
+) -> Result<(), RegisterError> {
     let launcher = game_dir.join(launcher_name(game));
     let entry = (|| -> windows::core::Result<()> {
         let k = windows_registry::CURRENT_USER.create(uninstall_key(game, key))?;
@@ -333,10 +339,10 @@ pub fn register_app(
             let _ = fs::create_dir_all(dir);
         }
         if platform::make_shortcut(&lnk, &launcher, game_dir, &game.game.description).is_err() {
-            return Err("The Start menu shortcut could not be made.".into());
+            return Err(RegisterError::Shortcut);
         }
     }
-    entry.map_err(|_| "Windows did not take the entry in Installed apps.".into())
+    entry.map_err(|_| RegisterError::Entry)
 }
 
 pub fn unregister_app(game: &GameConfig, key: Option<&str>, start_menu: Option<&Path>) -> bool {
