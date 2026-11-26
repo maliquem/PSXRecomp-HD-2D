@@ -20,9 +20,13 @@ pub const SETTINGS_TOML: &str = "settings.toml";
 
 /// Through a temporary file next to it: a failed write never leaves half a file.
 pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".new");
-    fs::write(&tmp, bytes)?;
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?; // on disk before the rename: a power cut never leaves an empty file
+    drop(f);
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
@@ -37,8 +41,8 @@ pub fn launcher_ini_load(dir: &Path, game: &GameConfig) -> io::Result<Ini> {
 pub fn launcher_ini_save(dir: &Path, game: &GameConfig, ini: &mut Ini) -> io::Result<()> {
     // Save states and cheats belong to the game since 1.0: the old keys go.
     ini.remove_section("gameplay");
-    let mut text = ini.text();
-    if !text.starts_with('#') {
+    let mut out = ini.bytes();
+    if out.first() != Some(&b'#') {
         let head = format!(
             "# {} launcher ({}). The game reads\n\
              # [paths] screenshots; the rest belongs to the launcher. Keep it private: it\n\
@@ -46,9 +50,9 @@ pub fn launcher_ini_save(dir: &Path, game: &GameConfig, ini: &mut Ini) -> io::Re
             game.game.name,
             crate::userdata::launcher_name(game)
         );
-        text.insert_str(0, &head);
+        out.splice(0..0, head.into_bytes());
     }
-    write_file(&dir.join(&game.game.launcher_ini), text.as_bytes())
+    write_file(&dir.join(&game.game.launcher_ini), &out)
 }
 
 // ---- retroachievements.ini ---------------------------------------------------------
@@ -56,7 +60,7 @@ pub fn launcher_ini_save(dir: &Path, game: &GameConfig, ini: &mut Ini) -> io::Re
 /// A missing file reads as the one the launcher would write: achievements off.
 pub fn ra_load(dir: &Path, game: &GameConfig) -> io::Result<Ini> {
     match fs::read(dir.join(RA_INI)) {
-        Ok(bytes) => Ok(Ini::parse(&String::from_utf8_lossy(&bytes))),
+        Ok(bytes) => Ok(Ini::from_bytes(&bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Ini::parse(&format!(
             "; RetroAchievements for {} (a launcher may write this file).\n\
              ; Keep it private: the token signs in to your account. Never the password:\n\
@@ -87,7 +91,7 @@ pub fn ra_set_enabled(ini: &mut Ini, on: bool) {
 }
 
 pub fn ra_save(dir: &Path, ini: &Ini) -> io::Result<()> {
-    write_file(&dir.join(RA_INI), ini.text().as_bytes())
+    write_file(&dir.join(RA_INI), &ini.bytes())
 }
 
 // ---- settings.toml -------------------------------------------------------------------
@@ -125,9 +129,7 @@ pub fn toml_set(dir: &Path, sec: &str, key: &str, value: toml_edit::Value) -> io
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{}: [{sec}] is not a table", path.display())))?;
     match table.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
         Some(old) => {
-            let mut bare = old.clone();
-            bare.decor_mut().clear();
-            if bare.to_string() == value.to_string() {
+            if same_value(old, &value) {
                 return Ok(());
             }
             let decor = old.decor().clone();
@@ -144,6 +146,23 @@ pub fn toml_set(dir: &Path, sec: &str, key: &str, value: toml_edit::Value) -> io
         out = out.replace('\n', "\r\n");
     }
     write_file(&path, out.as_bytes())
+}
+
+/// The same value however it is written ('x' and "x", 1_000 and 1000).
+fn same_value(a: &toml_edit::Value, b: &toml_edit::Value) -> bool {
+    use toml_edit::Value::*;
+    match (a, b) {
+        (String(x), String(y)) => x.value() == y.value(),
+        (Integer(x), Integer(y)) => x.value() == y.value(),
+        (Float(x), Float(y)) => x.value() == y.value(),
+        (Boolean(x), Boolean(y)) => x.value() == y.value(),
+        _ => {
+            let (mut x, mut y) = (a.clone(), b.clone());
+            x.decor_mut().clear();
+            y.decor_mut().clear();
+            x.to_string() == y.to_string()
+        }
+    }
 }
 
 /// Relative paths are inside `dir`; '/' becomes '\'.
@@ -236,6 +255,8 @@ mod tests {
         let after = fs::read_to_string(d.join(SETTINGS_TOML)).unwrap();
         assert_eq!(after, text.replace("hdr = false ", "hdr = true "));
         assert!(hdr_load(&d) && renderer_vulkan_load(&d));
+        disc_path_set_mounted(&d, Path::new("C:/x/old.cue")).unwrap();
+        assert_eq!(fs::read_to_string(d.join(SETTINGS_TOML)).unwrap(), after, "the same path in single quotes: no change");
         assert_eq!(disc_path_load(&d), Some(PathBuf::from("C:\\x\\old.cue")));
         disc_path_save(&d, Path::new("D:\\games\\disc 1.cue")).unwrap();
         framework_launcher_off(&d).unwrap();

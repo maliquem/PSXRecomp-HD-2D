@@ -4,7 +4,7 @@
 //! the uninstall. Same behaviour as the old launchers' userdata.cpp.
 
 use crate::game::GameConfig;
-use crate::platform::{self, is_junction, remove_junction};
+use crate::platform;
 use std::fs;
 use std::os::windows::fs::FileTypeExt as _;
 use std::path::{Path, PathBuf};
@@ -215,7 +215,7 @@ pub fn cloud_holding<'a>(list: &'a [Cloud], path: &Path) -> Option<&'a Cloud> {
 
 /// Moves every file from `from` into `to` (a name already there keeps both:
 /// "x (moved).ext"), copying and checking the size before the original goes.
-/// A junction inside is only removed. On failure `Err` says what and where
+/// A link (junction, directory symlink) inside is only removed. On failure `Err` says what and where
 /// the files still are.
 pub fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
     if !from.is_dir() {
@@ -227,8 +227,8 @@ pub fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
     fs::create_dir_all(to).map_err(|_| format!("Could not make the folder {}.", to.display()))?;
     for d in list(from, true) {
         // a link to a cloud folder is only removed: its files stay where they are
-        if is_junction(&from.join(&d)) {
-            remove_junction(&from.join(&d));
+        if is_link(&from.join(&d)) {
+            let _ = fs::remove_dir(from.join(&d));
             continue;
         }
         move_dir(&from.join(&d), &to.join(&d))?;
@@ -260,10 +260,15 @@ pub fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes a folder and what is in it, never following a junction.
+/// A junction or a directory symlink: removing it never touches what it points at.
+fn is_link(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink_dir())
+}
+
+/// Removes a folder and what is in it, never following a link.
 pub fn remove_folder(dir: &Path) {
-    if is_junction(dir) {
-        remove_junction(dir);
+    if is_link(dir) {
+        let _ = fs::remove_dir(dir);
         return;
     }
     for d in list(dir, true) {
@@ -293,7 +298,7 @@ fn shortcut(game: &GameConfig, start_menu: Option<&Path>) -> Option<PathBuf> {
 
 fn folder_bytes(dir: &Path) -> u64 {
     let files: u64 = list(dir, false).iter().filter_map(|f| fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum();
-    files + list(dir, true).iter().map(|d| dir.join(d)).filter(|d| !is_junction(d)).map(|d| folder_bytes(&d)).sum::<u64>()
+    files + list(dir, true).iter().map(|d| dir.join(d)).filter(|d| !is_link(d)).map(|d| folder_bytes(&d)).sum::<u64>()
 }
 
 /// The entry in Windows' Installed apps and the Start menu shortcut. `key`

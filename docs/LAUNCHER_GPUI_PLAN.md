@@ -349,8 +349,10 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    `disc.rs`, `userdata.rs`, `states.rs`, `platform.rs`, `selftest.rs` e a
    linha de comando inteira do C++. Testes de ouro em `launcher/tests/fixtures`
    (arquivos do C++ do BoF4 e do WA2, chave e token trocados por falsos) e
-   `launcher/tests/compare_cpp.py`, que roda cada selftest nos dois launchers:
-   saída, código de saída e arquivos iguais. Diferenças aceitas: um
+   `launcher/tests/compare_cpp.py`, que roda os selftests disc, userdata,
+   restamp e restamp-dir nos dois launchers: saída, código de saída e arquivos
+   iguais (o files foi comparado à mão, por causa das linhas de gráficos).
+   `--play`, `--install` e `--uninstall` recusam até a etapa 2. Diferenças aceitas: um
    settings.toml em CRLF fica em CRLF (o C++ passava tudo para LF); um
    disco que dá boot de subpasta tem serial `SCPS-10089` (o C++ do BoF4
    dizia `EXE\SCPS-10089`); o arquivo do launcher sem uma chave fica sem ela

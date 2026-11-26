@@ -37,17 +37,14 @@ use ui::text::Lang;
 use ui::{LauncherView, Screen};
 
 #[derive(Default)]
-#[allow(dead_code)] // play, install, uninstall and the stand-ins: read by the screens of the next steps
+#[allow(dead_code)] // the stand-ins and dry_run: read by the screens of the next steps
 struct Args {
     shot: Option<PathBuf>,
     state: u32,
     keys: Vec<Nav>,
     lang: Option<Lang>,
     game_dir: Option<PathBuf>,
-    play: bool,
     dry_run: bool,
-    install: Option<PathBuf>,
-    uninstall: bool,
     steam_root: Option<PathBuf>,
     update_api: Option<String>,
     cloud_home: Option<PathBuf>,
@@ -74,11 +71,10 @@ fn parse_args() -> Result<Args> {
     while let Some(a) = it.next() {
         let mut value = || it.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
-            "--play" => args.play = true,
+            // shortcut: Play, Install and Uninstall come with their screens (plan step 2); refused until then
+            "--play" | "--install" | "--uninstall" => bail!("{a}: not in this build yet"),
             "--dry-run" => args.dry_run = true,
             "--allow-writes" => allow_writes = true,
-            "--uninstall" => args.uninstall = true,
-            "--install" => args.install = Some(value()?.into()),
             "--steam-root" => args.steam_root = Some(value()?.into()),
             "--update-api" => args.update_api = Some(value()?),
             "--cloud-home" => args.cloud_home = Some(value()?.into()),

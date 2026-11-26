@@ -109,9 +109,19 @@ pub fn backup(saves: &Path, files: &[String], done: &std::sync::atomic::AtomicUs
         }
         done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    let _ = fs::remove_dir_all(&dst); // the copy of the last update gives way to this one
-    fs::rename(&tmp, &dst)
-        .map_err(|_| format!("The copy of your save states could not be put in {}. Nothing was changed.", dst.display()))
+    // the copy of the last update gives way to this one, and comes back if this one cannot go in
+    let old = saves.join(format!("{BACKUP}.old"));
+    let _ = fs::remove_dir_all(&old);
+    let had_old = dst.exists() && fs::rename(&dst, &old).is_ok();
+    if dst.exists() || fs::rename(&tmp, &dst).is_err() {
+        if had_old {
+            let _ = fs::rename(&old, &dst);
+        }
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(format!("The copy of your save states could not be put in {}. Nothing was changed.", dst.display()));
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(())
 }
 
 /// 1: re-stamped, 0: not one to re-stamp, -1: failed.

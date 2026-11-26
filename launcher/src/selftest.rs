@@ -38,15 +38,21 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
         }
         "files" => selftest_files(game, arg, dir),
         "userdata" => selftest_userdata(game, dir),
-        "controls" => match crate::ffi::selftest_controls(arg.map_or(dir, Path::new)) {
+        // the old form `controls write --game-dir DIR` too: an ARG that is no folder is not the folder
+        "controls" => match crate::ffi::selftest_controls(arg.map(Path::new).filter(|p| p.is_dir()).unwrap_or(dir)) {
             Ok(()) => 0,
             Err(e) => {
                 println!("{e:#}");
                 1
             }
         },
-        "restamp" => selftest_restamp(Path::new(arg.unwrap_or(""))),
-        "restamp-dir" => selftest_restamp_dir(Path::new(arg.unwrap_or("")), dir),
+        // never the current folder by default: it may be a game folder with the player's Saves
+        "restamp" | "restamp-dir" if arg.is_none() => {
+            println!("usage: --selftest {what} FOLDER (a test folder, or a copy of Saves)");
+            2
+        }
+        "restamp" => selftest_restamp(Path::new(arg.unwrap_or_default())),
+        "restamp-dir" => selftest_restamp_dir(Path::new(arg.unwrap_or_default()), dir),
         _ => {
             println!("unknown selftest {what}");
             2

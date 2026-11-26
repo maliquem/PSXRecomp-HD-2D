@@ -9,6 +9,8 @@ pub struct Ini {
     lines: Vec<String>,
     final_newline: bool,
     crlf: bool,
+    /// Not UTF-8 (an ANSI hand edit): one char per byte, so untouched lines go back as they were.
+    latin1: bool,
 }
 
 enum Line<'a> {
@@ -38,20 +40,34 @@ impl Ini {
         let body = text.strip_suffix('\n').unwrap_or(text);
         let lines: Vec<String> = if text.is_empty() { Vec::new() } else { body.split('\n').map(str::to_owned).collect() };
         let crlf = lines.first().is_some_and(|l| l.ends_with('\r'));
-        Ini { lines, final_newline: final_newline || text.is_empty(), crlf }
+        Ini { lines, final_newline: final_newline || text.is_empty(), crlf, latin1: false }
+    }
+
+    /// The file's bytes: UTF-8, or else read one char per byte (see `latin1`).
+    pub fn from_bytes(bytes: &[u8]) -> Ini {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => Ini::parse(text),
+            Err(_) => Ini { latin1: true, ..Ini::parse(&bytes.iter().map(|&b| char::from(b)).collect::<String>()) },
+        }
+    }
+
+    /// What to write: the same encoding the file came in.
+    pub fn bytes(&self) -> Vec<u8> {
+        let text = self.text();
+        if !self.latin1 {
+            return text.into_bytes();
+        }
+        // shortcut: in an ANSI file a new value's letter past U+00FF becomes '?'; the UI only sets ASCII values today
+        text.chars().map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?')).collect()
     }
 
     /// A missing file reads as empty.
     pub fn load(path: &std::path::Path) -> std::io::Result<Ini> {
         match std::fs::read(path) {
-            Ok(bytes) => Ok(Ini::parse(&String::from_utf8_lossy(&bytes))),
+            Ok(bytes) => Ok(Ini::from_bytes(&bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Ini::parse("")),
             Err(e) => Err(e),
         }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
     }
 
     pub fn text(&self) -> String {
@@ -109,6 +125,8 @@ impl Ini {
     }
 
     pub fn set(&mut self, sec: &str, key: &str, value: &str) {
+        // a pasted value never adds lines
+        let value = value.split(['\r', '\n']).next().unwrap_or("");
         let new = self.line(format!("{key} = {value}"));
         if let Some(i) = self.find(sec, key) {
             if self.lines[i] != new && classify(&self.lines[i]).value() != Some(value) {
@@ -130,10 +148,6 @@ impl Ini {
         let blank = self.line(String::new());
         self.lines.extend([head, new, blank]);
         self.final_newline = true;
-    }
-
-    pub fn set_int(&mut self, sec: &str, key: &str, value: i64) {
-        self.set(sec, key, &value.to_string());
     }
 
     /// Removes the first section with this name, its header and its lines.
@@ -202,5 +216,15 @@ mod tests {
         root.set("", "user", "me");
         assert_eq!(root.text(), "; note\nenabled = 1\nuser = me\n");
         assert_eq!((atoi(" -12x"), atoi("x"), Ini::parse("[s]\nn = 7 # c\n").get_int("s", "n", 3)), (-12, 0, 7));
+    }
+
+    #[test]
+    fn ansi_file_and_pasted_value() {
+        // an ANSI hand edit (0xE9 = é in cp1252): the untouched line keeps its byte
+        let ansi = b"[paths]\nscreenshots = C:\\Jos\xe9\nx = 1\n";
+        let mut ini = Ini::from_bytes(ansi);
+        assert_eq!(ini.bytes(), ansi);
+        ini.set("paths", "x", "2\r\nextra = 3");
+        assert_eq!(ini.bytes(), b"[paths]\nscreenshots = C:\\Jos\xe9\nx = 2\n");
     }
 }
