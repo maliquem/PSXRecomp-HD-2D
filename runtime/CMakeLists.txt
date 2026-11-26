@@ -580,7 +580,9 @@ if(BUILD_TESTING)
                 --sdl-library "$<TARGET_FILE:SDL3::SDL3-static>"
                 --output "${CMAKE_CURRENT_BINARY_DIR}/gl-hd-texture-results")
         set_tests_properties(gl_hd_texture_pack_test PROPERTIES LABELS "gpu;opengl;hardware" TIMEOUT 180)
-        # The same fixture on renderer = "sdl_gpu" (sgl over SDL_GPU/Vulkan).
+        # The same fixture on renderer = "sdl_gpu" (sgl over SDL_GPU/Vulkan). The
+        # --sgl-library list repeats psx_sgl_shadercomp (sdl_gpu_dependency.cmake)
+        # and run_sgl_parity.py: a library added there goes here too.
         if(TARGET psx_sgl_shadercomp)
             add_test(NAME sgl_hd_texture_pack_test
                 COMMAND "${Python3_EXECUTABLE}"

@@ -13,7 +13,7 @@ game_id = "*"
 [[feature]]
 id = "hd-textures"
 name = "HD Texture Packs"
-description = "Disabled by default. Install PNG/JPEG/WebP artwork in replacements, or enable Dump textures to collect originals. Exit the game to finish capture PNGs in dumps. Options apply on Play. The default renderer and OpenGL display replacements; Software retains original artwork."
+description = "Disabled by default. Install PNG/JPEG/WebP artwork in replacements, or enable Dump textures to collect originals. Exit the game to finish capture PNGs in dumps. Options apply on Play. Vulkan (Recommended) and OpenGL display replacements; Software and Vulkan (direct) retain original artwork."
 group = "Visual"
 default_enabled = false
 
@@ -29,7 +29,7 @@ required = true
 feature = "hd-textures"
 id = "replacements"
 label = "Load replacements"
-description = "Display matching PNG/JPEG/WebP artwork from replacements (default renderer or OpenGL). Unsupported or missing replacements retain the original artwork."
+description = "Display matching PNG/JPEG/WebP artwork from replacements with Vulkan (Recommended) or OpenGL. Unsupported or missing replacements retain the original artwork."
 type = "boolean"
 default = "true"
 
