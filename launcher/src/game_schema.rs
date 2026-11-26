@@ -65,17 +65,23 @@ pub struct InstallSection {
 #[derive(serde::Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct LanguageValue {
+    /// Kept in the launcher ini, [game] language.
     pub id: String,
     pub label: String,
+    /// What the game gets in `game_language.env` with this language; empty:
+    /// the variable is removed.
+    #[serde(default)]
+    pub env: String,
 }
 
 #[derive(serde::Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct GameLanguageSection {
     pub values: Vec<LanguageValue>,
-    /// "<section>.<key>" the game reads; empty until the game defines it.
+    /// The environment variable the game reads at start (WA2: WA2_TEXT);
+    /// empty: the game has no switch yet and the choice is only kept.
     #[serde(default)]
-    pub ini: String,
+    pub env: String,
 }
 
 #[derive(serde::Deserialize, Clone, Debug)]
@@ -255,6 +261,10 @@ impl ThemeSection {
             ("selection_ink", "selection", &self.selection_ink, &self.selection),
             ("tab_ink", "tab", &self.tab_ink, &self.tab),
             ("on_primary", "primary", &self.on_primary, &self.primary),
+            ("success", "surface", &self.success, &self.surface),
+            ("warning", "surface", &self.warning, &self.surface),
+            ("danger", "surface", &self.danger, &self.surface),
+            ("on_primary", "danger", &self.on_primary, &self.danger),
             ("title.foreground", "title.background", &self.title.foreground, &self.title.background),
             ("title.foreground", "title.focus", &self.title.foreground, &self.title.focus),
             ("title.muted", "title.background", &self.title.muted, &self.title.background),

@@ -296,7 +296,8 @@ fn shortcut(game: &GameConfig, start_menu: Option<&Path>) -> Option<PathBuf> {
     Some(dir.join(format!("{}.lnk", game.game.name)))
 }
 
-fn folder_bytes(dir: &Path) -> u64 {
+/// What the files under `dir` take, links not followed.
+pub fn folder_bytes(dir: &Path) -> u64 {
     let files: u64 = list(dir, false).iter().filter_map(|f| fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum();
     files + list(dir, true).iter().map(|d| dir.join(d)).filter(|d| !is_link(d)).map(|d| folder_bytes(&d)).sum::<u64>()
 }
@@ -347,6 +348,33 @@ pub fn unregister_app(game: &GameConfig, key: Option<&str>, start_menu: Option<&
         let _ = fs::remove_file(lnk);
     }
     removed
+}
+
+/// Removes `file` (the running launcher) and then the folders in
+/// `empty_dirs` that are left empty, two seconds after this process ends.
+pub fn remove_after_exit(file: &Path, empty_dirs: &[PathBuf]) -> bool {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let sys = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32");
+    // cmd waits (ping), then deletes; rmdir without /s never removes a folder with files in it
+    let mut line = format!("/d /c ping -n 3 127.0.0.1 >nul & del /f /q \"{}\"", file.display());
+    for d in empty_dirs {
+        line.push_str(&format!(" & rmdir \"{}\"", d.display()));
+    }
+    let run = |flags: u32| {
+        std::process::Command::new(sys.join("cmd.exe"))
+            .raw_arg(&line)
+            .current_dir(&sys)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(flags)
+            .spawn()
+            .is_ok()
+    };
+    // out of the launcher's job when it is in one, so it outlives it
+    run(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB) || run(CREATE_NO_WINDOW)
 }
 
 pub fn is_registered(game: &GameConfig, key: Option<&str>) -> bool {

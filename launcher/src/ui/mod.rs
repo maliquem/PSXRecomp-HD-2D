@@ -2,6 +2,8 @@
 //! and gamepad all end in `LauncherView::nav`, so every path moves the same
 //! visible focus.
 
+pub mod flow;
+mod panels;
 mod settings;
 pub mod text;
 pub mod theme;
@@ -9,6 +11,7 @@ mod title;
 
 use crate::game::GameConfig;
 use crate::pad::Nav;
+use crate::player::Player;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::Path;
@@ -41,6 +44,8 @@ pub fn bind_keys(cx: &mut App) {
 pub enum Screen {
     Title,
     Settings,
+    Setup,
+    More,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,6 +57,7 @@ pub enum MenuItem {
     LauncherArt,
     Manual,
     Update,
+    More,
     Quit,
 }
 
@@ -65,6 +71,7 @@ impl MenuItem {
             MenuItem::LauncherArt => t.launcher_art,
             MenuItem::Manual => t.manual,
             MenuItem::Update => t.update,
+            MenuItem::More => t.more,
             MenuItem::Quit => t.quit,
         }
     }
@@ -78,6 +85,7 @@ impl MenuItem {
             MenuItem::LauncherArt => "menu-art",
             MenuItem::Manual => "menu-manual",
             MenuItem::Update => "menu-update",
+            MenuItem::More => "menu-more",
             MenuItem::Quit => "menu-quit",
         }
     }
@@ -106,38 +114,47 @@ pub struct LauncherView {
     pub(crate) settings: settings::SettingsState,
     pub(crate) lang_choice: LangChoice,
     pub(crate) system_lang: Lang,
-    /// Short line under the menu ("not in the prototype yet").
+    /// Short line under the menu ("not in this version yet").
     pub(crate) notice: Option<&'static str>,
+    pub(crate) flow: flow::Flow,
 }
 
 impl LauncherView {
-    pub fn new(game: GameConfig, game_dir: &Path, lang: Option<Lang>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut menu = vec![MenuItem::Play];
-        if game.install.is_some() {
-            menu.push(MenuItem::Install);
-        }
-        menu.extend([MenuItem::Settings, MenuItem::Controls, MenuItem::LauncherArt]);
-        if game.manual.is_some() {
-            menu.push(MenuItem::Manual);
-        }
-        if game.update.is_some() {
-            menu.push(MenuItem::Update);
-        }
-        menu.push(MenuItem::Quit);
-        let art = load_art(&game, game_dir, window.scale_factor());
+    /// `lang` is `--lang`; without it the player's saved choice.
+    pub fn new(game: GameConfig, player: Player, lang: Option<Lang>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let art = load_art(&game, &player.game_dir, window.scale_factor());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        LauncherView {
-            settings: settings::SettingsState::new(&game),
+        let saved = match player.ini.get("launcher", "language") {
+            Some("en") => LangChoice::Fixed(Lang::En),
+            Some("pt") => LangChoice::Fixed(Lang::Pt),
+            _ => LangChoice::System,
+        };
+        let install_step = player.needs_install(&game);
+        let mut view = LauncherView {
+            settings: settings::SettingsState::new(),
             game,
             art,
             focus,
             screen: Screen::Title,
-            menu,
+            menu: Vec::new(),
             menu_focus: 0,
-            lang_choice: lang.map_or(LangChoice::System, LangChoice::Fixed),
+            lang_choice: lang.map_or(saved, LangChoice::Fixed),
             system_lang: Lang::from_system(),
             notice: None,
+            flow: flow::Flow::new(player, hwnd(window), install_step),
+        };
+        view.build_menu();
+        view
+    }
+
+    /// The menu entry whose window is open.
+    pub(crate) fn opened_by(&self) -> Option<MenuItem> {
+        match self.screen {
+            Screen::Title => None,
+            Screen::Settings => Some(MenuItem::Settings),
+            Screen::Setup => self.menu.first().copied(),
+            Screen::More => Some(MenuItem::More),
         }
     }
 
@@ -153,9 +170,14 @@ impl LauncherView {
     }
 
     pub fn nav(&mut self, input: Nav, cx: &mut Context<Self>) {
-        match self.screen {
-            Screen::Title => self.title_nav(input, cx),
-            Screen::Settings => self.settings_nav(input),
+        if self.flow.modal.is_some() || self.flow.launching {
+            self.flow_nav(input, cx);
+        } else {
+            match self.screen {
+                Screen::Title => self.title_nav(input, cx),
+                Screen::Settings => self.settings_nav(input),
+                Screen::Setup | Screen::More => self.flow_nav(input, cx),
+            }
         }
         cx.notify();
     }
@@ -183,8 +205,20 @@ impl LauncherView {
                 self.screen = Screen::Settings;
                 self.settings.enter();
             }
+            MenuItem::Play => self.launch(cx),
+            MenuItem::Install => {
+                let p = &self.flow.player;
+                if self.flow.install.phase != flow::Phase::Ready || (p.setup_done() && p.disc_ok()) {
+                    // running, failed or done: show it; or the disc is known, go straight to the install
+                    self.flow.install_step = true;
+                    self.open_setup(flow::Step::Install);
+                } else {
+                    self.open_setup(flow::Step::Disc);
+                }
+            }
+            MenuItem::More => self.open_more(),
             MenuItem::Quit => cx.quit(),
-            _ => self.notice = Some(self.text().not_in_prototype),
+            _ => self.notice = Some(self.text().not_yet),
         }
     }
 }
@@ -198,7 +232,16 @@ impl Render for LauncherView {
         let palette = &cx.global::<Palette>().clone();
         let scale = window.scale_factor();
         let title = self.render_title(palette, window, cx);
-        let settings = (self.screen == Screen::Settings).then(|| self.render_settings(palette, scale, cx));
+        let open = match self.screen {
+            Screen::Title => None,
+            Screen::Settings => Some(self.render_settings(palette, scale, cx)),
+            Screen::Setup => Some(self.render_setup(palette, scale, cx)),
+            Screen::More => Some(self.render_more(palette, scale, cx)),
+        };
+        let state = self.render_state(palette);
+        let toast = self.render_toast(palette);
+        let launching = self.flow.launching.then(|| self.render_launching(palette, scale));
+        let modal = self.render_modal(palette, scale, cx);
         div()
             .id("launcher")
             .key_context(CONTEXT)
@@ -219,7 +262,20 @@ impl Render for LauncherView {
             .text_size(theme::pixel_size(17.0, scale))
             .text_color(palette.title_fg)
             .child(title)
-            .children(settings)
+            .children(state)
+            .children(open)
+            .children(toast)
+            .children(launching)
+            .children(modal)
+    }
+}
+
+/// The window's HWND: hidden while the game runs, owner of the file dialog.
+fn hwnd(window: &Window) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
     }
 }
 

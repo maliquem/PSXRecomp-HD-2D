@@ -17,9 +17,13 @@ label = { en = "Disc 1", pt = "Disco 1" }
 serial = "SCPS-10090"
 label = { en = "Disc 2", pt = "Disco 2" }
 
+[install]
+kit = "kit/kit_build.py"
+python = "kit/python/python.exe"
+
 [game_language]
-values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語" } ]
-ini = "WA2_TEXT"
+values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語", env = "0" } ]
+env = "WA2_TEXT"
 
 [achievements]
 ra_game_id = 11313

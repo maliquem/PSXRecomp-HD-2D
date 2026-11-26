@@ -1,6 +1,6 @@
 //! The few Win32 calls std has no word for: the system code page, short
-//! (8.3) names, drive labels, known folders, junctions and Start menu
-//! shortcuts.
+//! (8.3) names, drive labels, known folders, junctions, Start menu
+//! shortcuts, the kit's hidden process, the window and the Open dialog.
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
@@ -189,5 +189,147 @@ pub fn make_shortcut(lnk: &Path, exe: &Path, work_dir: &Path, description: &str)
         sl.SetIconLocation(PCWSTR(wide(exe).as_ptr()), 0)?;
         sl.SetDescription(PCWSTR(wide(description).as_ptr()))?;
         sl.cast::<IPersistFile>()?.Save(PCWSTR(wide(lnk).as_ptr()), true)
+    }
+}
+
+// ---- the kit's process, the window, the file dialog ---------------------------------
+
+/// A program run with no window, in a job that ends it and everything it
+/// started (the kit's compilers) on `stop` or when the launcher closes.
+pub struct HiddenProcess {
+    process: HANDLE,
+    job: HANDLE,
+}
+
+impl HiddenProcess {
+    /// `args` go after the quoted program on the command line, as written.
+    pub fn start(exe: &Path, args: &str, dir: &Path) -> windows::core::Result<HiddenProcess> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        use windows::Win32::System::Threading::{
+            CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessW, PROCESS_INFORMATION, ResumeThread, STARTUPINFOW,
+            TerminateProcess,
+        };
+        let mut cmd = wide(format!("\"{}\" {args}", exe.display()));
+        let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+        let mut pi = PROCESS_INFORMATION::default();
+        // SAFETY: plain Win32 calls; every handle made here is closed on each
+        // path or kept in the result, which closes it on drop.
+        unsafe {
+            let job = CreateJobObjectW(None, PCWSTR::null())?;
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let limits_ptr = std::ptr::from_ref(&limits).cast();
+            let started = SetInformationJobObject(job, JobObjectExtendedLimitInformation, limits_ptr, size_of_val(&limits) as u32)
+                .and_then(|()| {
+                    // suspended until it is in the job, so nothing it starts escapes it
+                    CreateProcessW(
+                        PCWSTR(wide(exe).as_ptr()),
+                        Some(windows::core::PWSTR(cmd.as_mut_ptr())),
+                        None,
+                        None,
+                        false,
+                        CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                        None,
+                        PCWSTR(wide(dir).as_ptr()),
+                        &si,
+                        &mut pi,
+                    )
+                });
+            if let Err(e) = started {
+                let _ = CloseHandle(job);
+                return Err(e);
+            }
+            if let Err(e) = AssignProcessToJobObject(job, pi.hProcess) {
+                let _ = TerminateProcess(pi.hProcess, 1);
+                let _ = CloseHandle(pi.hThread);
+                let _ = CloseHandle(pi.hProcess);
+                let _ = CloseHandle(job);
+                return Err(e);
+            }
+            ResumeThread(pi.hThread);
+            let _ = CloseHandle(pi.hThread);
+            Ok(HiddenProcess { process: pi.hProcess, job })
+        }
+    }
+
+    /// The exit code once it has ended.
+    pub fn exit_code(&self) -> Option<u32> {
+        use windows::Win32::Foundation::WAIT_OBJECT_0;
+        use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        let mut code = 0u32;
+        // SAFETY: the handle is open while self lives.
+        unsafe { (WaitForSingleObject(self.process, 0) == WAIT_OBJECT_0 && GetExitCodeProcess(self.process, &mut code).is_ok()).then_some(code) }
+    }
+
+    /// Ends it and everything it started; waits up to 5 s for the program itself.
+    pub fn stop(&self) {
+        use windows::Win32::System::JobObjects::TerminateJobObject;
+        use windows::Win32::System::Threading::WaitForSingleObject;
+        // SAFETY: both handles are open while self lives.
+        unsafe {
+            let _ = TerminateJobObject(self.job, 1);
+            WaitForSingleObject(self.process, 5000);
+        }
+    }
+}
+
+impl Drop for HiddenProcess {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::CloseHandle;
+        // SAFETY: owned handles, closed once. Closing the job ends what is still in it.
+        unsafe {
+            let _ = CloseHandle(self.process);
+            let _ = CloseHandle(self.job);
+        }
+    }
+}
+
+/// Hides or shows the launcher's window (hidden while the game runs).
+pub fn show_window(hwnd: isize, show: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOW, SetForegroundWindow, ShowWindow};
+    let h = HWND(hwnd as *mut _);
+    // SAFETY: a window of this process; a stale handle only makes the calls fail.
+    unsafe {
+        let _ = ShowWindow(h, if show { SW_SHOW } else { SW_HIDE });
+        if show {
+            let _ = SetForegroundWindow(h);
+        }
+    }
+}
+
+/// Windows' Open dialog for one .cue, owned by `owner`, starting in `start`.
+/// It blocks until closed: call it off the UI thread. None: cancelled.
+pub fn pick_cue(owner: isize, title: &str, filter_name: &str, start: Option<&Path>) -> Option<PathBuf> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
+        SIGDN_FILESYSPATH,
+    };
+    let (name, spec, title) = (wide(filter_name), wide("*.cue"), wide(title));
+    // SAFETY: COM on this thread with strings that outlive each call; the
+    // returned path is freed with CoTaskMemFree as the API asks.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
+        d.SetOptions(FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
+        d.SetTitle(PCWSTR(title.as_ptr())).ok()?;
+        if let Some(dir) = start.filter(|d| d.is_dir()) {
+            if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(dir).as_ptr()), None) {
+                let _ = d.SetFolder(&item);
+            }
+        }
+        d.Show(Some(HWND(owner as *mut _))).ok()?;
+        let raw = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = raw.to_string().ok();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        path.map(PathBuf::from)
     }
 }

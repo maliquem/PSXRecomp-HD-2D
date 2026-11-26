@@ -146,8 +146,8 @@ python = "kit/python/python.exe"
 
 [game_language]                   # idioma do texto DENTRO do jogo (não o da interface)
 values = [ { id = "en", label = "English" }, { id = "pt-BR", label = "Português (Brasil)" } ]
-ini = "<seção.chave que o jogo lê>"  # BoF4: a definir junto com a tradução pt-BR
-# WA2/FM2: values = en e ja (texto do disco como é); WA2 grava WA2_TEXT como hoje
+env = "<variável que o jogo lê>"  # BoF4: a definir junto com a tradução pt-BR; escolha em [game] language
+# WA2/FM2: values = en e ja (texto do disco como é); WA2: env = "WA2_TEXT", ja com env = "0", como hoje
 
 [update]
 repo = "maliquem/Wyrmbreath-IV"
@@ -219,8 +219,10 @@ kofi = "https://ko-fi.com/maliquem"
   ficam abaixo de 4.5:1 de propósito, por fidelidade: texto fraco #4f4a3e no
   pergaminho (cerca de 3.9:1), texto em foco #c4362f no fundo de seleção
   (cerca de 3.1:1) e texto #393939 nas caixas de texto #a39b78 (cerca de
-  4.1:1). O `build.rs` aceita esses pares só com `allow_low_contrast`
-  declarado no `launcher.toml`, para ela decidir.
+  4.1:1). A etapa 2 somou mais três, as cores de estado do original no
+  pergaminho: sucesso #3d6a31 (cerca de 2.8:1), aviso #97560f (cerca de
+  2.6:1) e perigo #b0322a (cerca de 2.8:1). O `build.rs` aceita esses pares só
+  com `allow_low_contrast` declarado no `launcher.toml`, para ela decidir.
 - Todas as opções do original (pedido dela, 2026-11-26): as Configurações não
   têm lista própria. Abas, linhas, valores, padrões, peso na placa, "pede outra
   opção" e perfis vêm da tabela de opções de cada jogo (`bof4_options.c`,
@@ -365,6 +367,19 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    `remove_after_exit` entra com o desinstalar (etapa 2).
 2. **Início e Instalar:** Jogar com `--no-launcher`, detecção do disco (um ou
    dois), passo de idioma do jogo (os três), kit escondido com progresso, desinstalar.
+   *Feito (2026-11-26):* `player.rs` (o estado do jogador), `kit.rs` (o kit
+   escondido e o progress.txt), `ui/flow.rs` (o que cada botão faz) e
+   `ui/panels.rs` (janelas Instalar e Mais, diálogo, aviso, painel de estado,
+   cobertura do Jogar). `--play`, `--install CUE` e `--uninstall` como no C++;
+   `--state` vai de 0 a 10 para as fotos. O menu troca Instalar por Jogar quando
+   o jogo está montado. Desinstalar fica em Mais… e só aparece num jogo
+   instalado pelo pacote (ou em teste), para nunca apagar uma pasta de
+   desenvolvimento; o C++ só o oferecia por `--uninstall`. O painel de estado
+   diz "Disco SERIAL conferido" sem o nome do jogo original (o `launcher.toml`
+   não o tem). Ficam para a etapa 4: refazer os carimbos dos states depois de
+   montar. Ficam para a etapa 6: a imagem dos Mods, Steam e Arte em Mais…, os
+   passos de RetroAchievements, Backup, Steam e Mods do setup e o START do
+   controle.
 3. **Configurações e Teclas:** linhas fixas com valor mudando no lugar, captura
    do controle.
 4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma
@@ -373,7 +388,38 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
 5. **Manual:** markdown en/pt (componente de markdown do gpui-kit, ou
    `pulldown-cmark` se ele não servir).
 6. **O resto:** Conquistas e conta (RetroAchievements), Saves e backup, Steam e
-   SteamGridDB, Arte do launcher (fundo e logo), Hacks (BoF4).
+   SteamGridDB, Arte do launcher (fundo e logo), Mods.
+   - **Mods, não Hacks** (pedido dela, 2026-11-26): o jogador nunca lê "Hacks";
+     menu, setup, telas, textos e manuais dizem "Mods" nos dois idiomas. Os
+     patches de disco do BoF4 (`[hacks]`, `bof4_hackdisc.exe`) entram nessa
+     página; os nomes internos do `launcher.toml` podem ficar.
+   - **Texturas HD em Mods** (pedido dela, 2026-11-26), como
+     `docs/HD_TEXTURE_PACKS.md` descreve a página Mods (plugin
+     `psx.hd-textures`, pacotes do DuckStation em PNG/JPEG/WebP): ligar e
+     desligar; pasta do pacote com "Abrir pasta" e "Trocar pasta" (padrão
+     `mods/texture-packs/<game-id>`, criando `replacements` e `dumps`);
+     "Carregar substituições"; "Extrair texturas". Valem no Jogar. As
+     substituições aparecem em "Vulkan (Recommended)" e em OpenGL (correção
+     da Gestão, 2026-11-26: o "só OpenGL" do doc era do Vulkan antigo; provado
+     no ramo `claude/hd-tex-vulkan-17ff9d`). Só "Software" e "Vulkan (direct)"
+     mostram a arte original: se o launcher oferecer um desses, o aviso fica
+     só nele. O launcher não troca o render sozinho.
+   - **Conferir o pacote ao escolher a pasta** (pedido dela, 2026-11-26): mesma
+     regra de `gpu_hd_textures_validate_install` (`runtime/src/texture_pack_install.cpp`
+     do PSXRecomp original): acha a pasta do pacote mesmo escolhendo uma acima
+     ou a própria `replacements`, confere o código do jogo (`game_ids` do
+     `texture-pack.toml` ou o nome da pasta) e que há um pacote só, recusa
+     links, abre cada imagem e confere nome no formato do DuckStation, escala
+     inteira e igual nos dois eixos, até 65536 imagens e 4 GB. Mostra
+     "N imagens validadas" ou o motivo. Caminho escolhido: ligar ao launcher o
+     próprio C++ do framework (como os dois arquivos C de hoje), trazendo o
+     `.cpp` do original para `runtime/src` neste ramo; ele usa o
+     `duck_texture_parse_name` e o `texture_image_decode` que o runtime usa,
+     então aceita e recusa exatamente o mesmo. Um port para Rust teria de
+     repetir os decodificadores. Referências no original: `gpu_hd_textures.h:19`,
+     `mod_runtime.cpp` 1058-1103 e 1456-1488 (recurso `texture_game_id`),
+     `tests/test_mod_runtime.cpp:143`, `docs/MOD_PACKAGES.md` ("Owner-selected
+     resources").
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem

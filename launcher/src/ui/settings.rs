@@ -5,7 +5,6 @@
 use super::text::{Lang, Text};
 use super::theme::{Palette, pixel_size};
 use super::{LangChoice, LauncherView, Screen};
-use crate::game::GameConfig;
 use crate::pad::Nav;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -32,8 +31,6 @@ pub struct SettingsState {
     aspect: usize,
     vsync: usize,
     widescreen: usize,
-    game_text: usize,
-    game_text_values: Vec<SharedString>,
 }
 
 struct Row {
@@ -47,7 +44,7 @@ struct Row {
 }
 
 impl SettingsState {
-    pub fn new(game: &GameConfig) -> Self {
+    pub fn new() -> Self {
         SettingsState {
             tab: 0,
             focus: 0,
@@ -56,12 +53,6 @@ impl SettingsState {
             aspect: 0,
             vsync: 1,
             widescreen: 0,
-            game_text: 0,
-            game_text_values: game
-                .game_language
-                .iter()
-                .flat_map(|l| l.values.iter().map(|v| SharedString::from(v.label.clone())))
-                .collect(),
         }
     }
 
@@ -107,9 +98,9 @@ impl LauncherView {
                     ..row(RowId::Widescreen, t.widescreen_hack, on_off, s.widescreen)
                 },
             ],
-            1 => match s.game_text_values.is_empty() {
-                true => vec![],
-                false => vec![row(RowId::GameText, t.game_text, s.game_text_values.clone(), s.game_text)],
+            1 => match &self.game.game_language {
+                None => vec![],
+                Some(l) => vec![row(RowId::GameText, t.game_text, l.values.iter().map(|v| v.label.clone().into()).collect(), self.game_language())],
             },
             _ => vec![row(
                 RowId::LauncherLang,
@@ -152,15 +143,12 @@ impl LauncherView {
             RowId::Aspect => s.aspect = next,
             RowId::VSync => s.vsync = next,
             RowId::Widescreen => s.widescreen = next,
-            RowId::GameText => s.game_text = next,
-            RowId::LauncherLang => {
-                self.lang_choice = match next {
-                    0 => LangChoice::System,
-                    1 => LangChoice::Fixed(Lang::En),
-                    _ => LangChoice::Fixed(Lang::Pt),
-                };
-                self.notice = None;
-            }
+            RowId::GameText => self.set_game_language(next),
+            RowId::LauncherLang => self.set_lang_choice(match next {
+                0 => LangChoice::System,
+                1 => LangChoice::Fixed(Lang::En),
+                _ => LangChoice::Fixed(Lang::Pt),
+            }),
         }
     }
 
@@ -302,30 +290,6 @@ impl LauncherView {
             .child(header)
             .child(tabs)
             .child(rows);
-
-        // The original launchers' frames: an outer border and an inner bevel,
-        // each drawn as nested 1px rings so any width stays exact.
-        let mut framed = content;
-        for _ in 0..p.frame_bevel as usize {
-            framed = div().size_full().border_1().border_color(p.bevel).child(framed);
-        }
-        for _ in 0..p.frame_border as usize {
-            framed = div().size_full().border_1().border_color(p.border).child(framed);
-        }
-        let corner = || div().absolute().w(px(18.)).h(px(18.)).border_color(p.primary);
-        div()
-            .id("settings-window")
-            .absolute()
-            .left(px(432.))
-            .top(px(44.))
-            .w(px(800.))
-            .h(px(684.))
-            .shadow_lg()
-            .child(framed)
-            .when(p.frame_corners, |el| {
-                el.child(corner().left(px(-2.)).top(px(-2.)).border_t_2().border_l_2())
-                    .child(corner().right(px(-2.)).bottom(px(-2.)).border_b_2().border_r_2())
-            })
-            .into_any_element()
+        super::panels::window_frame(p, "settings-window", content)
     }
 }

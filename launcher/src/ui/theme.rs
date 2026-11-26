@@ -17,6 +17,12 @@ pub struct Palette {
     pub tab: Hsla,
     pub tab_ink: Hsla,
     pub primary: Hsla,
+    pub field: Hsla,
+    pub bar: Hsla,
+    pub on_primary: Hsla,
+    pub success: Hsla,
+    pub warning: Hsla,
+    pub danger: Hsla,
     pub title_bg: Hsla,
     pub title_fg: Hsla,
     pub title_muted: Hsla,
@@ -50,6 +56,12 @@ impl Palette {
             tab: color(&t.tab),
             tab_ink: color(&t.tab_ink),
             primary: color(&t.primary),
+            field: color(&t.field),
+            bar: color(&t.bar),
+            on_primary: color(&t.on_primary),
+            success: color(&t.success),
+            warning: color(&t.warning),
+            danger: color(&t.danger),
             title_bg: color(&t.title.background),
             title_fg: color(&t.title.foreground),
             title_muted: color(&t.title.muted),
@@ -63,6 +75,11 @@ impl Palette {
             frame_corners: t.frame_corners,
         }
     }
+}
+
+pub fn with_alpha(mut c: Hsla, a: f32) -> Hsla {
+    c.a = a;
+    c
 }
 
 /// Pixel fonts are drawn on a 16-device-pixel grid; any other size blurs them.

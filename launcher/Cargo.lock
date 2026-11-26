@@ -5493,6 +5493,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "md-5",
+ "raw-window-handle",
  "sdl3-src",
  "sdl3-sys",
  "serde",

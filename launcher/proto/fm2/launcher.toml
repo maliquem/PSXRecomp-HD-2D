@@ -12,6 +12,10 @@ player_files = []
 serial = ""
 label = { en = "Disc", pt = "Disco" }
 
+[install]
+kit = "kit/kit_build.py"
+python = "kit/python/python.exe"
+
 [game_language]
 values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語" } ]
 

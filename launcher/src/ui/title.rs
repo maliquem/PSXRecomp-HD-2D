@@ -1,7 +1,7 @@
 //! The title screen: art, logo or wordmark, the main menu and the hint bar.
 //! Positions are the approved mockup's, on its 1280x800 canvas.
 
-use super::theme::{Palette, pixel_size};
+use super::theme::{Palette, pixel_size, with_alpha};
 use super::{LauncherView, Screen};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -14,11 +14,6 @@ const MENU_TOP: f32 = 232.0;
 const MENU_W: f32 = 330.0;
 const ITEM_H: f32 = 46.0;
 const HINTS_H: f32 = 56.0;
-
-fn with_alpha(mut c: Hsla, a: f32) -> Hsla {
-    c.a = a;
-    c
-}
 
 /// The largest size on the pixel grid, from `design` down, at which `text`
 /// fits in `max_w` (long game names would run under the Settings window).
@@ -103,7 +98,7 @@ impl LauncherView {
             .text_size(pixel_size(26., scale))
             .children(self.menu.iter().enumerate().map(|(i, &item)| {
                 let focused = !window_open && i == self.menu_focus;
-                let open_here = window_open && item == super::MenuItem::Settings;
+                let open_here = window_open && self.opened_by() == Some(item);
                 div()
                     .id(item.id())
                     .relative()
@@ -123,8 +118,11 @@ impl LauncherView {
                         }
                     }))
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                        // With Settings open a click on the menu leaves it first,
+                        // With a window open a click on the menu leaves it first,
                         // so the mouse alone can always get back out.
+                        if view.flow.modal.is_some() || view.flow.launching {
+                            return;
+                        }
                         view.screen = Screen::Title;
                         view.focus_menu(i);
                         view.activate(item, cx);
@@ -146,6 +144,12 @@ impl LauncherView {
         bar_bg.l *= 0.88;
         let hint = |key: &'static str, label: &'static str| {
             div().flex().gap(px(8.)).child(div().text_color(p.title_fg).child(key)).child(label)
+        };
+        let back = || {
+            hint("Esc", t.hint_back)
+                .id("hint-back")
+                .cursor_pointer()
+                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.nav(crate::pad::Nav::Back, cx)))
         };
         let hints = div()
             .absolute()
@@ -169,10 +173,22 @@ impl LauncherView {
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
                     .child(hint("Q E", t.hint_tabs))
-                    .child(hint("Esc", t.hint_back).id("hint-back").cursor_pointer().on_click(cx.listener(
-                        |view, _: &ClickEvent, _, cx| view.nav(crate::pad::Nav::Back, cx),
-                    ))),
-            });
+                    .child(back()),
+                Screen::Setup | Screen::More => el
+                    .child(hint("↑↓", t.hint_select))
+                    .child(hint("Enter", t.hint_confirm))
+                    .child(back()),
+            })
+            .child(div().flex_1())
+            .child(format!("v{} · Recomp by Maliquem", super::flow::version()))
+            .children(self.game.support.as_ref().map(|s| s.kofi.clone()).map(|url| {
+                div()
+                    .id("kofi")
+                    .text_color(p.title_fg)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url)))
+                    .child(t.kofi)
+            }));
 
         div()
             .absolute()

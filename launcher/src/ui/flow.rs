@@ -1,0 +1,739 @@
+//! What the launcher does, behind the Setup and More windows and the menu's
+//! Play: the disc, the languages, the kit's install, starting the game and
+//! uninstalling. Each control on those windows is an `Act`; keyboard, pad and
+//! mouse all move one focus through the list `acts()` gives.
+
+use super::text::{Lang, fill};
+use super::{LangChoice, LauncherView, MenuItem, Screen};
+use crate::disc::Status;
+use crate::files;
+use crate::kit::{self, Progress};
+use crate::pad::Nav;
+use crate::platform::{self, HiddenProcess};
+use crate::player::Player;
+use crate::userdata;
+use gpui_kit::*;
+use std::path::PathBuf;
+use std::process::Child;
+use std::time::{Duration, Instant};
+
+const POLL: Duration = Duration::from_millis(250);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Act {
+    Disc(usize),
+    GameLang,
+    LauncherLang,
+    Back,
+    Next,
+    Install,
+    Details,
+    CancelInstall,
+    OpenLog,
+    Retry,
+    Finish,
+    Uninstall,
+    DeleteAll,
+    UninstallCancel,
+    UninstallGo,
+    MessageOk,
+}
+
+impl Act {
+    pub fn id(self) -> ElementId {
+        match self {
+            Act::Disc(slot) => ("disc", slot).into(),
+            other => format!("{other:?}").into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Disc,
+    Language,
+    Install,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Phase {
+    Ready,
+    Run,
+    Fail(SharedString),
+    /// Minutes it took.
+    Done(u64),
+}
+
+pub struct Install {
+    pub phase: Phase,
+    process: Option<HiddenProcess>,
+    pub percent: f32,
+    pub status: SharedString,
+    error: Option<String>,
+    pub log: Vec<SharedString>,
+    pub details: bool,
+    started: Instant,
+    _poll: Option<Task<()>>,
+}
+
+impl Install {
+    fn new(phase: Phase) -> Install {
+        Install {
+            phase,
+            process: None,
+            percent: 0.0,
+            status: SharedString::default(),
+            error: None,
+            log: Vec::new(),
+            details: false,
+            started: Instant::now(),
+            _poll: None,
+        }
+    }
+}
+
+pub enum Modal {
+    Uninstall { delete_all: bool },
+    Message { title: &'static str, text: SharedString },
+}
+
+struct Running {
+    child: Child,
+    started: Instant,
+    hidden: bool,
+    _poll: Task<()>,
+}
+
+pub struct Flow {
+    pub player: Player,
+    hwnd: isize,
+    pub step: usize,
+    pub act_focus: usize,
+    pub modal: Option<Modal>,
+    pub install: Install,
+    /// The Install step is on the list (the game needs it, or a test shows it).
+    pub install_step: bool,
+    pub launching: bool,
+    game_run: Option<Running>,
+    pub toast: Option<SharedString>,
+    toast_count: u64,
+    /// `--install CUE`: say how it went and quit.
+    pub quit_after_install: bool,
+    /// `--uninstall`: Cancel quits too.
+    pub uninstall_cli: bool,
+    pub installed_size: u64,
+}
+
+impl Flow {
+    pub fn new(player: Player, hwnd: isize, install_step: bool) -> Flow {
+        Flow {
+            player,
+            hwnd,
+            step: 0,
+            act_focus: 0,
+            modal: None,
+            install: Install::new(Phase::Ready),
+            install_step,
+            launching: false,
+            game_run: None,
+            toast: None,
+            toast_count: 0,
+            quit_after_install: false,
+            uninstall_cli: false,
+            installed_size: 0,
+        }
+    }
+}
+
+/// This launcher's version, as Installed apps and the About line show it.
+pub fn version() -> &'static str {
+    option_env!("PSX_LAUNCHER_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+impl LauncherView {
+    pub fn steps(&self) -> Vec<Step> {
+        let mut steps = vec![Step::Disc];
+        if self.game.game_language.is_some() {
+            steps.push(Step::Language);
+        }
+        if self.flow.install_step {
+            steps.push(Step::Install);
+        }
+        steps
+    }
+
+    pub fn step(&self) -> Step {
+        let steps = self.steps();
+        steps[self.flow.step.min(steps.len() - 1)]
+    }
+
+    /// The controls that take focus, in order.
+    pub fn acts(&self) -> Vec<Act> {
+        if let Some(modal) = &self.flow.modal {
+            return match modal {
+                Modal::Uninstall { .. } => {
+                    let mut acts = if self.flow.player.files_own_dir() { vec![Act::DeleteAll] } else { vec![] };
+                    acts.extend([Act::UninstallCancel, Act::UninstallGo]);
+                    acts
+                }
+                Modal::Message { .. } => vec![Act::MessageOk],
+            };
+        }
+        if self.flow.launching {
+            return vec![];
+        }
+        match self.screen {
+            Screen::More => vec![Act::Uninstall].into_iter().filter(|_| self.can_uninstall()).collect(),
+            Screen::Setup => match self.step() {
+                Step::Disc => {
+                    let mut acts: Vec<Act> = (0..self.flow.player.discs.len()).map(Act::Disc).collect();
+                    acts.push(Act::Back);
+                    if self.flow.player.disc_ok() {
+                        acts.push(Act::Next);
+                    }
+                    acts
+                }
+                Step::Language => {
+                    let mut acts = if self.game.game_language.is_some() { vec![Act::GameLang] } else { vec![] };
+                    acts.extend([Act::LauncherLang, Act::Back, Act::Next]);
+                    acts
+                }
+                Step::Install => match self.flow.install.phase {
+                    Phase::Ready => vec![Act::Back, Act::Install],
+                    Phase::Run => vec![Act::Details, Act::CancelInstall],
+                    Phase::Fail(_) => vec![Act::OpenLog, Act::Retry],
+                    Phase::Done(_) => vec![Act::Finish],
+                },
+            },
+            _ => vec![],
+        }
+    }
+
+    pub fn focused_act(&self) -> Option<Act> {
+        let acts = self.acts();
+        acts.get(self.flow.act_focus.min(acts.len().saturating_sub(1))).copied()
+    }
+
+    pub(super) fn focus_act(&mut self, act: Act) {
+        if let Some(i) = self.acts().iter().position(|&a| a == act) {
+            self.flow.act_focus = i;
+        }
+    }
+
+    /// Uninstalling is offered on an installed game only (a dev folder's
+    /// files are not the package's), and in test runs, where nothing is removed.
+    pub fn can_uninstall(&self) -> bool {
+        self.flow.player.package || self.flow.player.dry_run
+    }
+
+    pub(super) fn flow_nav(&mut self, input: Nav, cx: &mut Context<Self>) {
+        let n = self.acts().len();
+        let focused = self.focused_act();
+        match input {
+            Nav::Left | Nav::Right if matches!(focused, Some(Act::GameLang | Act::LauncherLang)) => {
+                self.change_lang(focused.unwrap(), if input == Nav::Left { -1 } else { 1 });
+            }
+            Nav::Up | Nav::Left if n > 0 => self.flow.act_focus = (self.flow.act_focus.min(n - 1) + n - 1) % n,
+            Nav::Down | Nav::Right if n > 0 => self.flow.act_focus = (self.flow.act_focus.min(n - 1) + 1) % n,
+            Nav::Confirm => {
+                if let Some(act) = focused {
+                    self.act(act, cx);
+                }
+            }
+            Nav::Back => self.flow_back(cx),
+            _ => {}
+        }
+    }
+
+    fn flow_back(&mut self, cx: &mut Context<Self>) {
+        if self.flow.modal.is_some() {
+            return self.act(if matches!(self.flow.modal, Some(Modal::Message { .. })) { Act::MessageOk } else { Act::UninstallCancel }, cx);
+        }
+        if self.flow.launching {
+            return;
+        }
+        match (self.screen, self.step(), self.flow.install.phase.clone()) {
+            (Screen::Setup, Step::Install, Phase::Run) => {}
+            (Screen::Setup, Step::Install, Phase::Done(_)) => self.act(Act::Finish, cx),
+            (Screen::Setup, Step::Install, Phase::Fail(_)) => {
+                self.flow.install = Install::new(Phase::Ready);
+                self.flow.act_focus = 1;
+            }
+            (Screen::Setup, ..) => self.act(Act::Back, cx),
+            _ => self.screen = Screen::Title,
+        }
+    }
+
+    pub(super) fn act(&mut self, act: Act, cx: &mut Context<Self>) {
+        self.focus_act(act);
+        match act {
+            Act::Disc(slot) => self.pick_disc(slot, cx),
+            Act::GameLang | Act::LauncherLang => self.change_lang(act, 1),
+            Act::Back => {
+                if self.flow.step == 0 {
+                    self.screen = Screen::Title;
+                } else {
+                    self.go_step(self.flow.step - 1);
+                }
+            }
+            Act::Next => self.next_step(cx),
+            Act::Install | Act::Retry => self.install_start(cx),
+            Act::Details => self.flow.install.details = !self.flow.install.details,
+            Act::CancelInstall => {
+                if let Some(p) = self.flow.install.process.take() {
+                    p.stop();
+                }
+                self.flow.install._poll = None;
+                self.flow.install.phase = Phase::Fail(self.text().install_cancelled.into());
+                self.flow.act_focus = 1;
+            }
+            Act::OpenLog => cx.open_with_system(&self.flow.player.game_dir.join("build").join("log.txt")),
+            Act::Finish => {
+                self.flow.install_step = self.flow.player.needs_install(&self.game);
+                self.flow.install = Install::new(Phase::Ready);
+                self.screen = Screen::Title;
+                self.build_menu();
+            }
+            Act::Uninstall => {
+                self.flow.modal = Some(Modal::Uninstall { delete_all: false });
+                self.focus_act(Act::UninstallCancel);
+            }
+            Act::DeleteAll => {
+                if let Some(Modal::Uninstall { delete_all }) = &mut self.flow.modal {
+                    *delete_all = !*delete_all;
+                }
+            }
+            Act::UninstallCancel => {
+                self.flow.modal = None;
+                if self.flow.uninstall_cli {
+                    cx.quit();
+                }
+                self.focus_act(Act::Uninstall);
+            }
+            Act::UninstallGo => self.uninstall_now(cx),
+            Act::MessageOk => self.flow.modal = None,
+        }
+    }
+
+    fn go_step(&mut self, step: usize) {
+        self.flow.step = step;
+        self.flow.act_focus = 0;
+    }
+
+    /// Opens the Setup window at `step` (an index of `steps()`).
+    pub(super) fn open_setup(&mut self, step: Step) {
+        self.screen = Screen::Setup;
+        let i = self.steps().iter().position(|&s| s == step).unwrap_or(0);
+        self.go_step(i);
+    }
+
+    fn next_step(&mut self, cx: &mut Context<Self>) {
+        let t = self.text();
+        if self.step() == Step::Disc && !self.flow.player.disc_ok() {
+            return self.show_toast(t.choose_disc_first, cx);
+        }
+        if self.flow.step + 1 < self.steps().len() {
+            return self.go_step(self.flow.step + 1);
+        }
+        // the last step without an install: setup ends here
+        self.finish_setup(cx);
+        self.screen = Screen::Title;
+        self.build_menu();
+        self.show_toast(t.all_set, cx);
+    }
+
+    /// Setup is done: kept, and the game goes into Installed apps.
+    fn finish_setup(&mut self, cx: &mut Context<Self>) {
+        let p = &mut self.flow.player;
+        p.ini.set("launcher", "setup_done", "1");
+        p.save(&self.game);
+        if p.package && !p.dry_run {
+            if let Err(e) = userdata::register_app(&self.game, &p.game_dir, version(), None, None) {
+                self.show_toast(e, cx);
+            }
+        }
+    }
+
+    fn change_lang(&mut self, act: Act, delta: isize) {
+        if act == Act::LauncherLang {
+            let choices = [LangChoice::System, LangChoice::Fixed(Lang::En), LangChoice::Fixed(Lang::Pt)];
+            let i = choices.iter().position(|&c| c == self.lang_choice).unwrap_or(0) as isize;
+            self.set_lang_choice(choices[(i + delta).rem_euclid(3) as usize]);
+        } else if let Some(langs) = &self.game.game_language {
+            let i = self.game_language() as isize;
+            let next = (i + delta).rem_euclid(langs.values.len() as isize) as usize;
+            self.set_game_language(next);
+        }
+    }
+
+    pub fn game_language(&self) -> usize {
+        self.flow.player.game_language(&self.game, self.lang() == Lang::Pt)
+    }
+
+    pub(super) fn set_game_language(&mut self, index: usize) {
+        let Some(langs) = &self.game.game_language else { return };
+        self.flow.player.ini.set("game", "language", &langs.values[index].id);
+        self.flow.player.save(&self.game);
+    }
+
+    pub(super) fn set_lang_choice(&mut self, choice: LangChoice) {
+        self.lang_choice = choice;
+        self.notice = None;
+        let value = match choice {
+            LangChoice::System => "system",
+            LangChoice::Fixed(Lang::En) => "en",
+            LangChoice::Fixed(Lang::Pt) => "pt",
+        };
+        self.flow.player.ini.set("launcher", "language", value);
+        self.flow.player.save(&self.game);
+    }
+
+    pub(super) fn show_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.flow.toast = Some(text.into());
+        self.flow.toast_count += 1;
+        let count = self.flow.toast_count;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.flow.toast_count == count {
+                    view.flow.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn pick_disc(&mut self, slot: usize, cx: &mut Context<Self>) {
+        let t = self.text();
+        if self.flow.player.dry_run {
+            return self.show_toast(t.test_picker, cx);
+        }
+        let p = &self.flow.player;
+        let dir_of = |slot: usize| p.discs.get(slot).and_then(|d| d.cue.parent()).filter(|d| !d.as_os_str().is_empty()).map(PathBuf::from);
+        let start = dir_of(slot).or_else(|| dir_of(0)).unwrap_or_else(|| p.game_dir.clone());
+        let label = self.disc_label(slot);
+        let title = fill(t.pick_title, &[("label", &label), ("name", &self.game.game.name)]);
+        let (filter, hwnd) = (t.pick_filter, self.flow.hwnd);
+        let (tx, rx) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(platform::pick_cue(hwnd, &title, filter, Some(&start)));
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Some(cue)) = rx.await {
+                let _ = this.update(cx, |view, cx| {
+                    view.flow.player.set_disc(&view.game, slot, &cue);
+                    if view.flow.player.discs[slot].check.status == Status::Ok {
+                        let toast = fill(view.text().disc_toast, &[("label", &view.disc_label(slot))]);
+                        view.show_toast(toast, cx);
+                        view.focus_act(Act::Next);
+                    }
+                    view.build_menu();
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn disc_label(&self, slot: usize) -> String {
+        let l = &self.game.disc[slot].label;
+        if self.lang() == Lang::Pt { l.pt.clone() } else { l.en.clone() }
+    }
+
+    /// Starts the kit on disc 1 and shows its progress on the Install step.
+    pub(super) fn install_start(&mut self, cx: &mut Context<Self>) {
+        let t = self.text();
+        if self.step() != Step::Install || self.screen != Screen::Setup {
+            self.flow.install_step = true;
+            self.open_setup(Step::Install);
+        }
+        if self.flow.step + 1 == self.steps().len() && !self.flow.player.setup_done() {
+            self.finish_setup(cx);
+        }
+        let mut install = Install::new(Phase::Run);
+        install.status = t.install_starting.into();
+        self.flow.install = install;
+        self.flow.act_focus = 0;
+        let p = &self.flow.player;
+        if p.dry_run {
+            return;
+        }
+        let cue = p.discs.first().map(|d| d.cue.clone()).unwrap_or_default();
+        match kit::start(&self.game, &p.game_dir, &cue, p.rebuild) {
+            Err(()) => {
+                let python = self.game.install.as_ref().map(|i| i.python.replace('/', "\\")).unwrap_or_default();
+                self.install_failed(fill(t.install_no_python, &[("path", &python)]), cx);
+            }
+            Ok(process) => {
+                self.flow.install.process = Some(process);
+                self.flow.install._poll = Some(cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(POLL).await;
+                        if !this.update(cx, |view, cx| view.install_tick(cx)).unwrap_or(false) {
+                            break;
+                        }
+                    }
+                }));
+            }
+        }
+    }
+
+    /// One look at the kit. False once it has ended.
+    fn install_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let build = self.flow.player.game_dir.join("build");
+        let i = &mut self.flow.install;
+        if let Ok(bytes) = std::fs::read(build.join("progress.txt")) {
+            match kit::read_progress(&String::from_utf8_lossy(&bytes)) {
+                Some(Progress::Percent(pct, what)) => {
+                    i.percent = pct.clamp(0.0, 100.0);
+                    i.status = what.into();
+                }
+                Some(Progress::Error(e)) => i.error = Some(e),
+                None => {}
+            }
+        }
+        if i.details {
+            let log = std::fs::read(build.join("log.txt")).unwrap_or_default();
+            i.log = kit::log_tail(&log).into_iter().map(SharedString::from).collect();
+        }
+        cx.notify();
+        let Some(code) = i.process.as_ref().and_then(|p| p.exit_code()) else { return true };
+        i.process = None;
+        let p = &mut self.flow.player;
+        p.find_game_exe(&self.game);
+        if code == 0 && p.game_exe.is_some() {
+            kit::clear_rebuild(&p.game_dir);
+            p.rebuild = None;
+            let minutes = (self.flow.install.started.elapsed().as_secs() + 30) / 60;
+            self.flow.install.percent = 100.0;
+            self.flow.install.phase = Phase::Done(minutes.max(1));
+            self.flow.act_focus = 0;
+            if self.flow.quit_after_install {
+                println!("install ok: {}", p.game_exe.as_ref().unwrap().display());
+                cx.quit();
+            }
+        } else {
+            let why = self.flow.install.error.take().unwrap_or_else(|| self.text().install_stopped.into());
+            self.install_failed(why, cx);
+        }
+        false
+    }
+
+    fn install_failed(&mut self, why: String, cx: &mut Context<Self>) {
+        if self.flow.quit_after_install {
+            println!("install failed: {why}");
+            cx.quit();
+        }
+        self.flow.install.phase = Phase::Fail(why.into());
+        self.flow.act_focus = 1;
+    }
+
+    /// The menu's Play: install first when the game needs it, else start it.
+    pub(super) fn launch(&mut self, cx: &mut Context<Self>) {
+        let t = self.text();
+        let disc_ok = self.flow.player.disc_ok();
+        if self.flow.player.needs_install(&self.game) {
+            if disc_ok {
+                self.install_start(cx);
+            } else {
+                self.open_setup(Step::Disc);
+                self.show_toast(t.choose_disc_first, cx);
+            }
+            return;
+        }
+        let Some(exe) = self.flow.player.game_exe.clone() else {
+            let text = fill(t.no_exe, &[("exe", &self.game.game.exe)]);
+            self.flow.modal = Some(Modal::Message { title: t.cant_play, text: text.into() });
+            return;
+        };
+        if !disc_ok {
+            self.open_setup(Step::Disc);
+            return self.show_toast(t.choose_disc_first, cx);
+        }
+        if self.flow.player.dry_run {
+            return self.show_toast(fill(t.test_start, &[("name", &self.game.game.name)]), cx);
+        }
+        let language = self.game_language();
+        let p = &mut self.flow.player;
+        let _ = files::disc_path_save(&p.udir, &p.discs[0].cue);
+        p.save(&self.game);
+        // this launcher is the game's only one: the framework's stays off
+        let _ = files::framework_launcher_off(&p.udir);
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.arg("--no-launcher").current_dir(&p.game_dir);
+        if let Some(langs) = self.game.game_language.as_ref().filter(|l| !l.env.is_empty()) {
+            match langs.values[language].env.as_str() {
+                "" => cmd.env_remove(&langs.env),
+                value => cmd.env(&langs.env, value),
+            };
+        }
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(_) => {
+                self.flow.modal = Some(Modal::Message { title: t.cant_play, text: t.start_failed.into() });
+                return;
+            }
+        };
+        self.flow.launching = true;
+        let poll = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                if !this.update(cx, |view, cx| view.game_tick(cx)).unwrap_or(false) {
+                    break;
+                }
+            }
+        });
+        self.flow.game_run = Some(Running { child, started: Instant::now(), hidden: false, _poll: poll });
+    }
+
+    /// One look at the running game. False once it has ended.
+    fn game_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(run) = &mut self.flow.game_run else { return false };
+        let ran = run.started.elapsed();
+        if !run.hidden && ran >= Duration::from_millis(1500) {
+            run.hidden = true;
+            platform::show_window(self.flow.hwnd, false);
+        }
+        let code = match run.child.try_wait() {
+            Ok(Some(status)) => status.code().unwrap_or(-1),
+            Ok(None) => return true,
+            Err(_) => -1,
+        };
+        // this very call runs inside the poll task: let it end on its own
+        if let Some(run) = self.flow.game_run.take() {
+            run._poll.detach();
+        }
+        if code == 0 || ran > Duration::from_secs(8) {
+            cx.quit();
+            return false;
+        }
+        self.flow.launching = false;
+        self.flow.player.load(&self.game);
+        self.build_menu();
+        platform::show_window(self.flow.hwnd, true);
+        let text = fill(self.text().closed_early, &[("code", &code.to_string())]);
+        self.flow.modal = Some(Modal::Message { title: self.text().cant_play, text: text.into() });
+        self.flow.act_focus = 0;
+        cx.notify();
+        false
+    }
+
+    pub(super) fn open_more(&mut self) {
+        self.screen = Screen::More;
+        self.flow.act_focus = 0;
+        self.flow.installed_size = userdata::folder_bytes(&self.flow.player.game_dir);
+    }
+
+    fn uninstall_now(&mut self, cx: &mut Context<Self>) {
+        let t = self.text();
+        let delete_all = matches!(self.flow.modal, Some(Modal::Uninstall { delete_all: true }));
+        if self.flow.player.dry_run {
+            return self.show_toast(t.test_nothing_removed, cx);
+        }
+        if self.flow.game_run.is_some() {
+            return self.show_toast(t.close_game_first, cx);
+        }
+        let p = &self.flow.player;
+        let Ok(me) = std::env::current_exe() else { return };
+        userdata::unregister_app(&self.game, None, None);
+        userdata::remove_installed(&self.game, &p.game_dir, &me);
+        if delete_all && p.files_own_dir() {
+            userdata::remove_folder(&p.udir);
+        }
+        // this launcher goes after it closes, and the game folder with it when empty
+        userdata::remove_after_exit(&me, &[p.game_dir.join("launcher"), p.game_dir.clone()]);
+        cx.quit();
+    }
+
+    /// The main menu for where the player is: Install until the game is
+    /// built, Play after.
+    pub(super) fn build_menu(&mut self) {
+        let p = &self.flow.player;
+        let first = if !p.setup_done() || p.needs_install(&self.game) { MenuItem::Install } else { MenuItem::Play };
+        let mut menu = vec![first, MenuItem::Settings, MenuItem::Controls, MenuItem::LauncherArt];
+        if self.game.manual.is_some() {
+            menu.push(MenuItem::Manual);
+        }
+        if self.game.update.is_some() {
+            menu.push(MenuItem::Update);
+        }
+        menu.extend([MenuItem::More, MenuItem::Quit]);
+        let focused = self.menu.get(self.menu_focus).copied();
+        self.menu = menu;
+        self.menu_focus = focused.and_then(|f| self.menu.iter().position(|&m| m == f)).unwrap_or(0);
+    }
+
+    /// What the launcher does on opening, before the player touches anything.
+    pub fn startup(&mut self, play: bool, cx: &mut Context<Self>) {
+        let p = &self.flow.player;
+        if p.package && !p.dry_run && userdata::is_registered(&self.game, None) {
+            // the entry in Installed apps follows the version that runs
+            let _ = userdata::register_app(&self.game, &p.game_dir, version(), None, None);
+        }
+        if !p.setup_done() {
+            self.open_setup(Step::Disc);
+        } else if p.rebuild.is_some() && p.disc_ok() && self.flow.install_step {
+            // an update brought new code: build it before anything else
+            self.install_start(cx);
+        } else if play && p.disc_ok() {
+            self.launch(cx);
+        }
+    }
+
+    /// `--install CUE`: the first setup from this disc, then quit with how it went.
+    pub fn install_cli(&mut self, cue: &std::path::Path, cx: &mut Context<Self>) {
+        self.flow.quit_after_install = true;
+        self.flow.player.set_disc(&self.game, 0, cue);
+        let check = &self.flow.player.discs[0].check;
+        if check.status != Status::Ok {
+            let why = self.disc_line(check, 0);
+            return self.install_failed(why, cx);
+        }
+        self.flow.install_step = true;
+        self.install_start(cx);
+    }
+
+    /// `--uninstall`, from Installed apps: the question alone; Cancel quits.
+    pub fn uninstall_cli(&mut self, cx: &mut Context<Self>) {
+        self.flow.uninstall_cli = true;
+        self.open_more();
+        self.act(Act::Uninstall, cx);
+    }
+
+    /// `--state N` for photos and tests: the screens in that state, nothing run.
+    pub fn show_state(&mut self, n: u32, cx: &mut Context<Self>) {
+        let t = self.text();
+        match n {
+            1 => self.screen = Screen::Settings,
+            2 => self.open_setup(Step::Disc),
+            3 => self.open_setup(Step::Language),
+            4..=7 => {
+                self.flow.install_step = true;
+                self.open_setup(Step::Install);
+                let phase = match n {
+                    4 => Phase::Ready,
+                    5 => Phase::Run,
+                    6 => Phase::Fail(t.install_stopped.into()),
+                    _ => Phase::Done(4),
+                };
+                let mut install = Install::new(phase);
+                if n == 5 {
+                    install.percent = 42.0;
+                    install.status = "overlays 12/31".into();
+                    install.details = true;
+                    install.log = (1..=12).map(|i| SharedString::from(format!("[{i:02}/31] cc -O2 -c overlay_{i:02}.c"))).collect();
+                }
+                self.flow.install = install;
+                self.flow.act_focus = if n == 6 { 1 } else { 0 };
+            }
+            8 => self.open_more(),
+            9 => {
+                self.open_more();
+                self.act(Act::Uninstall, cx);
+            }
+            10 => self.flow.launching = true,
+            _ => {}
+        }
+    }
+}

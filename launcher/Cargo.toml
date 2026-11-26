@@ -22,15 +22,22 @@ toml_edit = "0.25"
 md-5 = "0.10"
 serde_json = "1"
 windows-registry = "0.6"
+# the window's HWND (hidden while the game runs, owner of the file dialog); gpui-kit already pulls it
+raw-window-handle = "0.6"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_JobObjects",
     "Win32_System_SystemServices",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [build-dependencies]

@@ -7,7 +7,9 @@
 //!   --install CUE                 the first setup from this disc
 //!   --steam-root DIR --update-api URL --cloud-home DIR   stand-ins for tests
 //!   --shot OUT.png                draw one frame with the window hidden, save it, quit
-//!   --state N                     0 = title, 1 = settings (before --keys)
+//!   --state N                     before --keys: 0 title, 1 settings, 2 disc, 3 languages,
+//!                                 4-7 install ready/running/failed/done, 8 More,
+//!                                 9 the uninstall question, 10 the game starting
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext
 //!   --dry-run                     never write the player's files; --shot and --state
 //!                                 imply it unless --allow-writes (a copy of the folder)
@@ -21,8 +23,10 @@ mod disc;
 mod ffi;
 mod files;
 mod game;
+mod kit;
 mod pad;
 mod platform;
+mod player;
 mod selftest;
 mod states;
 mod ui;
@@ -34,11 +38,14 @@ use pad::Nav;
 use std::borrow::Cow;
 use std::path::PathBuf;
 use ui::text::Lang;
-use ui::{LauncherView, Screen};
+use ui::LauncherView;
 
 #[derive(Default)]
-#[allow(dead_code)] // the stand-ins and dry_run: read by the screens of the next steps
+#[allow(dead_code)] // the stand-ins: read by the screens of the next steps
 struct Args {
+    play: bool,
+    install: Option<PathBuf>,
+    uninstall: bool,
     shot: Option<PathBuf>,
     state: u32,
     keys: Vec<Nav>,
@@ -71,8 +78,9 @@ fn parse_args() -> Result<Args> {
     while let Some(a) = it.next() {
         let mut value = || it.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
-            // shortcut: Play, Install and Uninstall come with their screens (plan step 2); refused until then
-            "--play" | "--install" | "--uninstall" => bail!("{a}: not in this build yet"),
+            "--play" => args.play = true,
+            "--install" => args.install = Some(value()?.into()),
+            "--uninstall" => args.uninstall = true,
             "--dry-run" => args.dry_run = true,
             "--allow-writes" => allow_writes = true,
             "--steam-root" => args.steam_root = Some(value()?.into()),
@@ -81,8 +89,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 1 {
-                    bail!("--state {}: use 0 (title) or 1 (settings)", args.state);
+                if args.state > 10 {
+                    bail!("--state {}: use 0 to 10", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
@@ -180,9 +188,10 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
         ..Default::default()
     };
     let lang = args.lang;
+    let player = player::Player::open(&game, game_dir, args.dry_run);
     let (window, view) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let view = LauncherView::new(game, game_dir, lang, window, cx);
+            let view = LauncherView::new(game, player, lang, window, cx);
             if !hidden {
                 ui::listen_pad(pad::start(), window, cx);
             }
@@ -192,8 +201,14 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
 
     let (state, keys) = (args.state, args.keys.clone());
     view.update(cx, |view, cx| {
-        if state == 1 {
-            view.screen = Screen::Settings;
+        if state != 0 || args.shot.is_some() {
+            view.show_state(state, cx);
+        } else if let Some(cue) = &args.install {
+            view.install_cli(cue, cx);
+        } else if args.uninstall {
+            view.uninstall_cli(cx);
+        } else {
+            view.startup(args.play, cx);
         }
         for k in keys {
             view.nav(k, cx);
