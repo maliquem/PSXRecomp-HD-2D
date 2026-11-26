@@ -37,6 +37,9 @@ pub enum Act {
     UninstallCancel,
     UninstallGo,
     MessageOk,
+    ClashCancel,
+    ClashBoth,
+    ClashSwap,
 }
 
 impl Act {
@@ -95,6 +98,8 @@ impl Install {
 pub enum Modal {
     Uninstall { delete_all: bool },
     Message { title: &'static str, text: SharedString },
+    /// A Controls key that another row of the tab already has.
+    KeyClash { tab: usize, row: usize, other: usize, sc: i32, mods: i32, takes: bool },
 }
 
 struct Running {
@@ -178,6 +183,7 @@ impl LauncherView {
                     acts
                 }
                 Modal::Message { .. } => vec![Act::MessageOk],
+                Modal::KeyClash { .. } => vec![Act::ClashCancel, Act::ClashBoth, Act::ClashSwap],
             };
         }
         if self.flow.launching {
@@ -248,7 +254,12 @@ impl LauncherView {
 
     fn flow_back(&mut self, cx: &mut Context<Self>) {
         if self.flow.modal.is_some() {
-            return self.act(if matches!(self.flow.modal, Some(Modal::Message { .. })) { Act::MessageOk } else { Act::UninstallCancel }, cx);
+            let cancel = match self.flow.modal {
+                Some(Modal::Message { .. }) => Act::MessageOk,
+                Some(Modal::KeyClash { .. }) => Act::ClashCancel,
+                _ => Act::UninstallCancel,
+            };
+            return self.act(cancel, cx);
         }
         if self.flow.launching {
             return;
@@ -312,7 +323,8 @@ impl LauncherView {
                 self.focus_act(Act::Uninstall);
             }
             Act::UninstallGo => self.uninstall_now(cx),
-            Act::MessageOk => self.flow.modal = None,
+            Act::MessageOk | Act::ClashCancel => self.flow.modal = None,
+            Act::ClashBoth | Act::ClashSwap => self.resolve_clash(act == Act::ClashSwap, cx),
         }
     }
 
@@ -406,7 +418,7 @@ impl LauncherView {
         .detach();
     }
 
-    fn pick_disc(&mut self, slot: usize, cx: &mut Context<Self>) {
+    pub(super) fn pick_disc(&mut self, slot: usize, cx: &mut Context<Self>) {
         let t = self.text();
         if self.flow.player.dry_run {
             return self.show_toast(t.test_picker, cx);
@@ -730,7 +742,10 @@ impl LauncherView {
     pub fn show_state(&mut self, n: u32, cx: &mut Context<Self>) {
         let t = self.text();
         match n {
-            1 => self.screen = Screen::Settings,
+            1 => {
+                self.screen = Screen::Settings;
+                self.settings_enter();
+            }
             2 => self.open_setup(Step::Disc),
             3 => self.open_setup(Step::Language),
             4..=7 => {
@@ -761,6 +776,13 @@ impl LauncherView {
                 }
             }
             10 => self.flow.launching = true,
+            11 | 12 => {
+                self.screen = Screen::Controls;
+                self.settings_enter();
+                if n == 12 {
+                    self.show_key_clash();
+                }
+            }
             _ => {}
         }
     }

@@ -44,6 +44,7 @@ pub fn bind_keys(cx: &mut App) {
 pub enum Screen {
     Title,
     Settings,
+    Controls,
     Setup,
     More,
 }
@@ -153,6 +154,7 @@ impl LauncherView {
         match self.screen {
             Screen::Title => None,
             Screen::Settings => Some(MenuItem::Settings),
+            Screen::Controls => Some(MenuItem::Controls),
             Screen::Setup => self.menu.first().copied(),
             Screen::More => Some(MenuItem::More),
         }
@@ -175,7 +177,7 @@ impl LauncherView {
         } else {
             match self.screen {
                 Screen::Title => self.title_nav(input, cx),
-                Screen::Settings => self.settings_nav(input),
+                Screen::Settings | Screen::Controls => self.settings_nav(input, cx),
                 Screen::Setup | Screen::More => self.flow_nav(input, cx),
             }
         }
@@ -203,7 +205,11 @@ impl LauncherView {
         match item {
             MenuItem::Settings => {
                 self.screen = Screen::Settings;
-                self.settings.enter();
+                self.settings_enter();
+            }
+            MenuItem::Controls => {
+                self.screen = Screen::Controls;
+                self.settings_enter();
             }
             MenuItem::Play => self.launch(cx),
             MenuItem::Install => {
@@ -234,7 +240,7 @@ impl Render for LauncherView {
         let title = self.render_title(palette, window, cx);
         let open = match self.screen {
             Screen::Title => None,
-            Screen::Settings => Some(self.render_settings(palette, scale, cx)),
+            Screen::Settings | Screen::Controls => Some(self.render_settings(palette, scale, cx)),
             Screen::Setup => Some(self.render_setup(palette, scale, cx)),
             Screen::More => Some(self.render_more(palette, scale, cx)),
         };
@@ -244,7 +250,20 @@ impl Render for LauncherView {
         let modal = self.render_modal(palette, scale, cx);
         div()
             .id("launcher")
-            .key_context(CONTEXT)
+            // While a Controls row waits for a key, no binding takes it.
+            .key_context(if self.capturing() { "LauncherCapture" } else { CONTEXT })
+            .on_key_down(cx.listener(|view, e: &KeyDownEvent, _, cx| {
+                if view.capturing() && !e.is_held {
+                    view.capture_key(&e.keystroke, cx);
+                    cx.notify();
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|view, e: &ModifiersChangedEvent, _, cx| {
+                if view.capturing() {
+                    view.capture_modifiers(e.modifiers, cx);
+                    cx.notify();
+                }
+            }))
             .track_focus(&self.focus)
             .on_action(cx.listener(on::<Up>(Nav::Up)))
             .on_action(cx.listener(on::<Down>(Nav::Down)))

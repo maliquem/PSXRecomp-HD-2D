@@ -169,7 +169,7 @@ impl LauncherView {
                 Screen::Title => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("Enter", t.hint_confirm)),
-                Screen::Settings => el
+                Screen::Settings | Screen::Controls => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
                     .child(hint("Q E", t.hint_tabs))

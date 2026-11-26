@@ -367,6 +367,20 @@ impl LauncherView {
         let modal = self.flow.modal.as_ref()?;
         let (title, text, extra, buttons): (SharedString, SharedString, Option<Stateful<Div>>, Vec<Stateful<Div>>) = match modal {
             Modal::Message { title, text } => ((*title).into(), text.clone(), None, vec![self.button(p, Act::MessageOk, t.ok, Kind::Primary, cx)]),
+            &Modal::KeyClash { tab, other, sc, mods, takes, .. } => {
+                let row = self.settings_control_label(tab, other);
+                let text = fill(t.key_clash_text, &[("key", &self.key_text(sc, mods)), ("row", &row)]);
+                (
+                    t.key_clash_title.into(),
+                    text.into(),
+                    None,
+                    vec![
+                        self.button(p, Act::ClashCancel, t.cancel, Kind::Normal, cx),
+                        self.button(p, Act::ClashBoth, if takes { t.key_move } else { t.key_both }, Kind::Normal, cx),
+                        self.button(p, Act::ClashSwap, t.key_swap, Kind::Primary, cx),
+                    ],
+                )
+            }
             Modal::Uninstall { delete_all } => {
                 let pl = &self.flow.player;
                 let size = self.flow.installed_size.map_or_else(|| "…".to_string(), |b| size_text(b, self.lang()));

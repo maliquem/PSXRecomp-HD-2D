@@ -1,0 +1,260 @@
+# Textos em português das Configurações, pelas chaves do C. O que faltar sai em inglês.
+[tabs]
+display = "Tela"
+hdr = "HDR"
+graphics = "Gráficos"
+crt = "CRT"
+effects = "Efeitos"
+lights = "Luzes"
+filter = "Filtros"
+
+[[profiles]]
+name = "Personalizado"
+help = "Você mudou alguma opção à mão."
+
+[[profiles]]
+name = "Original"
+help = "Visual do PlayStation: resolução nativa, sem efeitos."
+
+[[profiles]]
+name = "Equilibrado"
+help = "Resolução 2x, efeitos leves. Pede pouco da placa."
+
+[[profiles]]
+name = "Alto"
+help = "Resolução alta e todos os efeitos de luz."
+
+[[profiles]]
+name = "Deck"
+help = "Feito para o Steam Deck: 2x, luz mais leve."
+
+[[profiles]]
+name = "Integrado"
+help = "Para gráficos integrados, como a Radeon 680M ou 780M: o visual do Alto, com a luz mais leve."
+
+[options."display.vsync"]
+name = "VSync"
+help = "Espera a tela: a imagem não rasga."
+labels = ["Ligado", "Desligado"]
+
+[options."display.mode"]
+name = "Modo"
+help = "Uma janela, ou uma janela sem borda por cima da tela."
+labels = ["Janela", "Sem borda"]
+
+[options."display.size"]
+name = "Tamanho da janela"
+help = "A altura da janela: 240 linhas vezes este número."
+labels = ["1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"]
+
+[options."display.scaling"]
+name = "Escala"
+help = "Como a imagem é esticada até a janela."
+labels = ["Nítida", "Suave"]
+
+[options."display.downsample"]
+name = "Redução"
+help = "Uma imagem mais fina a partir da resolução alta. Adaptativa pede a Correção 3D."
+labels = ["Desligada", "Box", "Adaptativa"]
+
+[options."display.aspect"]
+name = "Proporção"
+help = "Imagem larga 16:9: mais do cenário nas laterais."
+labels = ["4:3", "16:9"]
+
+[options."display.hdr_page"]
+name = "Página HDR"
+help = ""
+labels = [""]
+
+[options."hdr.contrast"]
+name = "Contraste"
+help = "Sombras mais fundas, cenários de sol mais claros."
+labels = ["Desligado", "Baixo", "Médio", "Alto", "Máximo"]
+
+[options."hdr.highlights"]
+name = "Realces"
+help = "Fogo e magias mais claros que o branco."
+labels = ["Desligado", "Baixo", "Médio", "Alto"]
+
+[options."hdr.dynamic"]
+name = "Dinâmico"
+help = "Acompanha cada cena, sem ofuscar."
+labels = ["Ligado", "Desligado"]
+
+[options."hdr.white"]
+name = "Nível do branco"
+help = "Em nits. Auto: o mesmo do Windows."
+labels = ["Auto", "160", "200", "240", "280", "320", "360", "400"]
+
+[options."hdr.peak"]
+name = "Pico de brilho"
+help = "Em nits. Auto: o que a tela informa."
+labels = ["Auto", "400", "600", "800", "1000", "1200", "1500", "2000"]
+
+[options."graphics.res"]
+name = "Resolução"
+help = "Quantas vezes a resolução do PlayStation: mais nítida e mais pesada para a placa (o jogo para no máximo que a sua placa aguenta)."
+labels = ["Nativa", "2x", "3x", "4x", "5x", "6x", "7x", "8x", "9x", "10x", "11x", "12x", "13x", "14x", "15x", "16x"]
+
+[options."graphics.aa"]
+name = "Anti-serrilhado"
+help = "Bordas mais lisas. FXAA e HQ: a imagem toda; 3D: só as bordas do cenário em 3D (sprites, menus e texturas ficam como foram desenhados; pede a Correção 3D)."
+labels = ["Desligado", "FXAA", "HQ", "3D"]
+
+[options."graphics.filter"]
+name = "Página de filtros"
+help = ""
+labels = [""]
+
+[options."graphics.fix3d"]
+name = "Correção 3D"
+help = "3D firme, sem o tremor do PlayStation (PGXP); a maioria dos efeitos pede esta opção."
+labels = ["Ligada", "Desligada"]
+
+[options."graphics.crt"]
+name = "Filtro CRT"
+help = "A imagem de uma TV antiga (os ajustes dela ficam abaixo)."
+labels = ["Desligado", "Lottes", "Hyllian", "Geom"]
+
+[options."graphics.motion"]
+name = "Movimento suave"
+help = "Quadros intermediários, até a taxa da própria tela."
+labels = ["Ligado", "Desligado"]
+
+[options."graphics.fps60"]
+name = "Quadros por segundo"
+help = "Experimental, incompleto. 60: campo, menus e batalha a 60; magias, habilidades, itens e cenas rodam a 30 por dentro e aparecem a 60 com quadros intermediários. Volta a 30 quando o PC não acompanha."
+labels = ["60", "30"]
+
+[options."crt.curve"]
+name = "Curva"
+help = "Bordas da tela curvadas."
+labels = ["Ligada", "Desligada"]
+
+[options."crt.mask"]
+name = "Máscara"
+help = "O desenho do fósforo da TV."
+labels = ["Desligada", "Grade", "Sombra"]
+
+[options."crt.scanlines"]
+name = "Linhas"
+help = "A forma das linhas de varredura."
+labels = ["Suaves", "Normais", "Fortes"]
+
+[options."crt.pixel"]
+name = "Nitidez"
+help = "Entre as linhas: suave ou nítida."
+labels = ["Suave", "Nítida"]
+
+[options."crt.halo"]
+name = "Halo"
+help = "Um brilho suave em volta dos pixels claros."
+labels = ["Ligado", "Desligado"]
+
+[options."crt.reset"]
+name = "Restaurar CRT"
+help = ""
+labels = [""]
+
+[options."crt.bright"]
+name = "Brilho"
+help = "O brilho da imagem CRT."
+
+[options."crt.curvature"]
+name = "Curvatura"
+help = "Quanto a tela curva (com a Curva ligada)."
+
+[options."effects.color"]
+name = "Cor"
+help = "Um tom de cor sobre as cenas em 3D."
+labels = ["Desligada", "Quente", "Viva", "Fria"]
+
+[options."effects.vignette"]
+name = "Vinheta"
+help = "Cantos mais escuros nas cenas em 3D."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."effects.ao"]
+name = "Oclusão ambiente"
+help = "Sombra onde paredes e chão se encontram."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."effects.profile"]
+name = "Perfil"
+help = ""
+
+[options."effects.lean"]
+name = "Marcas leves"
+help = ""
+labels = ["Desligadas", "Ligadas"]
+
+[options."effects.water"]
+name = "Água"
+help = "Reflexos e ondas na água (só no Vulkan)."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."lights.ss"]
+name = "Luz nos personagens"
+help = "Personagens e monstros fazem sombra no chão (também sem a Iluminação global); o nível é o quanto escura (Alto: tão escura quanto a do cenário)."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."lights.gi"]
+name = "Iluminação global"
+help = "Um sol sobre o cenário, com as sombras dele (o nível é o detalhe)."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."lights.bloom"]
+name = "Bloom"
+help = "O que é claro ganha um brilho em volta."
+labels = ["Desligado", "Baixo", "Médio", "Alto"]
+
+[options."lights.spells"]
+name = "Luz das magias"
+help = "As magias iluminam o cenário."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."lights.fire"]
+name = "Luz do fogo"
+help = "O fogo e as lâmpadas iluminam o lugar, com sombras."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."lights.night"]
+name = "Luz da noite"
+help = "Luar à noite (com a iluminação global)."
+labels = ["Ligada", "Desligada"]
+
+[options."lights.placed"]
+name = "Luzes colocadas"
+help = "Lâmpadas e velas postas à mão nos cômodos, e os cômodos mais escuros onde nenhuma alcança."
+labels = ["Ligadas", "Desligadas"]
+
+[options."lights.shafts"]
+name = "Raios de luz"
+help = "Raios de sol entrando pelas janelas postos à mão: o ar iluminado, a poeira (Altos) e a mancha no chão."
+labels = ["Desligados", "Baixos", "Altos"]
+
+[options."filter.textures"]
+name = "Cenário"
+help = "As texturas do cenário em 3D, ampliadas. Nearest: os pixels do original; DCCI e JINC2 pesam mais para a placa."
+labels = ["Nearest", "Bilinear", "Bilinear nítido", "JINC2", "Cúbico monotônico", "DCCI", "xBR", "Scale2x (EPX)", "Scale3x", "MMPX", "Bilinear estável"]
+
+[options."filter.texture_edges"]
+name = "Bordas do cenário"
+help = "Os recortes das texturas filtradas (folhas, grama): PS1, como foram desenhados; Sem mistura (suave, duro); Com mistura (suave, misturado)."
+labels = ["PS1", "Sem mistura", "Com mistura"]
+
+[options."filter.sprites"]
+name = "Personagens"
+help = "Personagens, monstros, efeitos e imagens 2D, ampliados. Nearest: os pixels do original; Scale2x e Scale3x arredondam as diagonais."
+labels = ["Nearest", "Scale2x (EPX)", "Scale3x"]
+
+[options."filter.sprite_edges"]
+name = "Bordas dos personagens"
+help = "O contorno dos sprites com Scale2x ou Scale3x: PS1, como foi desenhado, ou Sem mistura (o ampliador também o arredonda)."
+labels = ["PS1", "Sem mistura"]
+
+[options."filter.menus"]
+name = "Menus e textos"
+help = "Menus, textos e o HUD da batalha. Nearest deixa as letras nítidas."
+labels = ["Nearest", "Bilinear", "Bilinear nítido", "JINC2", "Cúbico monotônico", "DCCI", "xBR", "Scale2x (EPX)", "Scale3x", "MMPX", "Bilinear estável"]

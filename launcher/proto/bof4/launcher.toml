@@ -36,33 +36,44 @@ pad_capture = true
 background = "launcher_art/background.jpg"
 logo = "launcher_art/logo.png"
 
+[options]
+# shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
+adapter = "options.c"
+sources = ["K:/src/BreathOfFire4Recomp/src/shared/bof4_options.c"]
+pt = "options_pt.toml"
+
+[controls]
+# shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
+adapter = "controls.c"
+sources = ["K:/src/BreathOfFire4Recomp/src/shared/bof4_controls_model.c"]
+pt = "controls_pt.toml"
+
 [theme]
 surface = "#b5ad8c"
 field = "#a39b78"
-foreground = "#393939"
+foreground = "#313131"
 text_shadow = "#9c9c7b"
-muted = "#4f4a3e"
+muted = "#443f35"
 border = "#634a5a"
 bevel = "#ded6ad"
 selection = "#d8b07c"
 selection_line = "#dd5765"
-selection_ink = "#c4362f"
+selection_ink = "#842420"
 tab = "#3a3436"
 tab_ink = "#efe8cf"
 bar = "#848c73"
 primary = "#634a5a"
 on_primary = "#efe8cf"
-success = "#3d6a31"
-warning = "#97560f"
-danger = "#b0322a"
+success = "#294721"
+warning = "#5f3609"
+danger = "#76221c"
 font_display = "../fonts/DotGothic16-Regular.ttf"
 font_body = "../fonts/DotGothic16-Regular.ttf"
 font_display_family = "DotGothic16"
 font_body_family = "DotGothic16"
 cursor = "triangle"
-# The original launcher's colours, kept on purpose; plan section 3 lists the
-# six pairs for her to decide.
-allow_low_contrast = ["muted/surface", "selection_ink/selection", "foreground/field", "success/surface", "warning/surface", "danger/surface"]
+# The original launcher's colours, with six text colours darkened in the same
+# hue only as far as 4.5:1 (her decision, 2026-11-26; plan section 3).
 frame_border = 3
 frame_bevel = 2
 

@@ -3,12 +3,14 @@
 //!
 //!   disc CUE          the disc check; 0 only for a good disc
 //!   files [CUE]       DIR: a copy of a game folder; load+save of the player's files
+//!                     (and, with a Visual row, the look: Original and back)
 //!   userdata          DIR: an empty test folder (stand-in home, game folder, Windows entry)
 //!   controls [DIR]    keybinds.ini / config.ini through the framework C (DIR or --game-dir)
 //!   restamp DIR       DIR: an empty test folder (save states made up there)
 //!   restamp-dir SAVES a copy of a Saves folder; --game-dir holds update_manifest.txt
 
 use crate::game::GameConfig;
+use crate::options::{self, Loaded, Options};
 use crate::{disc, files, states, userdata};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,6 +48,7 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
                 1
             }
         },
+        "controls-ui" => selftest_controls_ui(arg.map(Path::new).unwrap_or(dir)),
         // never the current folder by default: it may be a game folder with the player's Saves
         "restamp" | "restamp-dir" if arg.is_none() => {
             println!("usage: --selftest {what} FOLDER (a test folder, or a copy of Saves)");
@@ -60,11 +63,67 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
     }
 }
 
+/// The Controls window as the launcher shows it, in both languages, then any
+/// text the Portuguese table lacks (exit 1 when there is one).
+fn selftest_controls_ui(dir: &Path) -> i32 {
+    let mut c = crate::controls::Controls::new();
+    c.load(dir);
+    for pt in [false, true] {
+        for t in 0..c.tabs() {
+            println!("[{}] {}", c.tab_key(t), c.tab_name(t, pt));
+            for r in 0..c.rows(t) {
+                let value = match c.kind(t, r) {
+                    crate::controls::Kind::Head => String::new(),
+                    crate::controls::Kind::Key => {
+                        let (sc, mods) = c.key(t, r);
+                        crate::controls::key_name(sc, mods)
+                    }
+                    _ => c.value(t, r, c.get(t, r), pt),
+                };
+                let off = c.off(t, r, pt).map(|o| format!(" (off: {o})")).unwrap_or_default();
+                println!("  {:?} {} = {value}{off} | {}", c.kind(t, r), c.label(t, r, pt), c.help(t, r, pt));
+            }
+        }
+    }
+    let missing = c.pt_problems();
+    for m in &missing {
+        println!("no pt: {m}");
+    }
+    (!missing.is_empty()) as i32
+}
+
+/// The game's look, Original then back to Enhanced, as the C++ printed it.
+fn look_lines(dir: &Path) -> Option<String> {
+    let mut opts = Options::new();
+    if !(0..opts.tabs()).any(|t| opts.tab_rows(t).contains(&options::Row::Look)) {
+        return None;
+    }
+    let look = |o: &Options| format!("look={} values={}", if o.look_enhanced() { "enhanced" } else { "original" }, o.look_values());
+    if opts.load(dir) == Loaded::Newer {
+        println!("graphics: newer layout, left alone");
+    }
+    println!("{}", look(&opts));
+    let enhanced = opts.look_values();
+    opts.look_set(false, "");
+    opts.save(dir);
+    opts.load(dir);
+    println!("after original: {}", look(&opts));
+    opts.look_set(true, &enhanced);
+    opts.save(dir);
+    opts.load(dir);
+    println!("after enhanced: {}", look(&opts));
+    Some(enhanced)
+}
+
 fn selftest_files(game: &GameConfig, arg: Option<&str>, dir: &Path) -> i32 {
+    let look = look_lines(dir);
     let saved = (|| -> std::io::Result<()> {
         let mut ra = files::ra_load(dir, game)?;
         files::ra_set_enabled(&mut ra, true);
         let mut ini = files::launcher_ini_load(dir, game)?;
+        if let Some(values) = &look {
+            ini.set("visual", "enhanced_look", values);
+        }
         files::launcher_ini_save(dir, game, &mut ini)?;
         files::ra_save(dir, &ra)
     })();

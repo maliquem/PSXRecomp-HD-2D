@@ -31,27 +31,73 @@ fn main() {
     let resolve = |rel: &str, what: &str| -> PathBuf {
         let p = std::path::absolute(base.join(rel)).unwrap();
         if !p.is_file() {
-            panic!("theme.{what} = {rel}: {} does not exist", p.display());
+            panic!("{what} = {rel}: {} does not exist", p.display());
         }
         println!("cargo:rerun-if-changed={}", p.display());
         p
     };
-    let display = resolve(&cfg.theme.font_display, "font_display");
-    let body = resolve(&cfg.theme.font_body, "font_body");
+    let display = resolve(&cfg.theme.font_display, "theme.font_display");
+    let body = resolve(&cfg.theme.font_body, "theme.font_body");
+    let options_pt = resolve(&cfg.options.pt, "options.pt");
+    let adapter = resolve(&cfg.options.adapter, "options.adapter");
+    let option_sources: Vec<PathBuf> = cfg.options.sources.iter().map(|s| resolve(s, "options.sources")).collect();
+    let controls_pt = resolve(&cfg.controls.pt, "controls.pt");
+    let controls = resolve(&cfg.controls.adapter, "controls.adapter");
+    let control_sources: Vec<PathBuf> = cfg.controls.sources.iter().map(|s| resolve(s, "controls.sources")).collect();
 
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("game.toml"), &text).unwrap();
     let embedded = format!(
         "pub const GAME_TOML: &str = include_str!({:?});\n\
          pub const FONT_DISPLAY: &[u8] = include_bytes!({:?});\n\
-         pub const FONT_BODY: &[u8] = include_bytes!({:?});\n",
+         pub const FONT_BODY: &[u8] = include_bytes!({:?});\n\
+         pub const OPTIONS_PT: &str = include_str!({:?});\n\
+         pub const CONTROLS_PT: &str = include_str!({:?});\n",
         out.join("game.toml"),
         display,
         body,
+        options_pt,
+        controls_pt,
     );
     std::fs::write(out.join("embedded.rs"), embedded).unwrap();
 
     compile_framework_c();
+    compile_game_options(&adapter, &option_sources);
+    compile_game_controls(&controls, &control_sources);
+}
+
+/// The game's options table and its launcher_options.h adapter.
+fn compile_game_options(adapter: &Path, sources: &[PathBuf]) {
+    let c_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("c");
+    println!("cargo:rerun-if-changed={}", c_dir.join("launcher_options.h").display());
+    let mut build = cc::Build::new();
+    build.file(adapter).files(sources).include(&c_dir);
+    for s in sources {
+        build.include(s.parent().unwrap());
+        println!("cargo:rerun-if-changed={}", s.with_extension("h").display());
+    }
+    build.std("c11").warnings(true).compile("game_options");
+}
+
+/// The game's controls model and its launcher_controls.h adapter, built against
+/// the framework's headers (the models use psx_keybinds.h and host_keymap.h).
+fn compile_game_controls(adapter: &Path, sources: &[PathBuf]) {
+    let c_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("c");
+    let framework = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    println!("cargo:rerun-if-changed={}", c_dir.join("launcher_controls.h").display());
+    let mut build = cc::Build::new();
+    build
+        .file(adapter)
+        .files(sources)
+        .include(&c_dir)
+        .include(framework.join("runtime/include"))
+        .include(Path::new(sdl3_src::SOURCE_DIR).join("include"))
+        .define("PSX_SDL3", None);
+    for s in sources {
+        build.include(s.parent().unwrap());
+        println!("cargo:rerun-if-changed={}", s.with_extension("h").display());
+    }
+    build.std("c11").warnings(true).compile("game_controls");
 }
 
 fn compile_framework_c() {

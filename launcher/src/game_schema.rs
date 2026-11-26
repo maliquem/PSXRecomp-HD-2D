@@ -16,6 +16,10 @@ pub struct GameConfig {
     #[serde(default)]
     pub art: ArtSection,
     pub manual: Option<ManualSection>,
+    pub options: OptionsSection,
+    /// The Controls window: the game's launcher_controls.h adapter (c/launcher_controls.h),
+    /// its controls model and the Portuguese texts by English text.
+    pub controls: OptionsSection,
     pub theme: ThemeSection,
     pub support: Option<SupportSection>,
 }
@@ -122,6 +126,18 @@ pub struct ArtSection {
 #[serde(deny_unknown_fields)]
 pub struct ManualSection {
     pub en: String,
+    pub pt: String,
+}
+
+/// The Settings window's graphics options: paths relative to launcher.toml.
+#[derive(serde::Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct OptionsSection {
+    /// The game's launcher_options.h adapter (c/launcher_options.h).
+    pub adapter: String,
+    /// The game's own options table; their folders are the include path.
+    pub sources: Vec<String>,
+    /// Portuguese tab, profile and option texts, by key (English comes from the C).
     pub pt: String,
 }
 

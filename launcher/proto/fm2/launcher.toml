@@ -23,6 +23,18 @@ values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語" } 
 background = "launcher_art/background.jpg"
 wordmark = ["VANGUARD SORTIE", "II"]
 
+[options]
+# shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
+adapter = "options.c"
+sources = ["K:/src/FrontMission2Recomp/src/shared/fm2_options.c"]
+pt = "options_pt.toml"
+
+[controls]
+# shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
+adapter = "controls.c"
+sources = ["K:/src/FrontMission2Recomp/src/shared/fm2_controls_model.c"]
+pt = "controls_pt.toml"
+
 [theme]
 surface = "#12171a"
 field = "#0b0d0f"

@@ -27,9 +27,11 @@ mod tests {
     #[test]
     fn bad_colour_and_unlisted_low_contrast_are_refused() {
         let mut cfg: GameConfig = toml::from_str(BOF4).unwrap();
-        cfg.theme.allow_low_contrast.clear();
+        cfg.theme.muted = cfg.theme.surface.clone();
         let errors = validate(&cfg);
         assert!(errors.iter().any(|e| e.contains("muted/surface") && e.contains("below 4.5:1")), "{errors:?}");
+        cfg.theme.allow_low_contrast = vec!["muted/surface".into()];
+        assert_eq!(validate(&cfg), Vec::<String>::new());
         cfg.theme.border = "red".into();
         assert!(validate(&cfg).iter().any(|e| e.contains("theme.border = \"red\"")));
     }

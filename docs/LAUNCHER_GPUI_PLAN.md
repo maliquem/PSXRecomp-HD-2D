@@ -223,6 +223,11 @@ kofi = "https://ko-fi.com/maliquem"
   pergaminho: sucesso #3d6a31 (cerca de 2.8:1), aviso #97560f (cerca de
   2.6:1) e perigo #b0322a (cerca de 2.8:1). O `build.rs` aceita esses pares só
   com `allow_low_contrast` declarado no `launcher.toml`, para ela decidir.
+  *Decisão dela (2026-11-26):* "pode clarear, mas deixe a fonte como está". As
+  seis cores de texto do BoF4 escureceram no mesmo matiz só até 4.5:1, e o
+  `allow_low_contrast` saiu: texto fraco #443f35, foco #842420, texto #313131,
+  sucesso #294721, aviso #5f3609, perigo #76221c. A fonte do WA2 e do FM2 fica
+  como está, mesmo com o "f" parecido com "F".
 - Todas as opções do original (pedido dela, 2026-11-26): as Configurações não
   têm lista própria. Abas, linhas, valores, padrões, peso na placa, "pede outra
   opção" e perfis vêm da tabela de opções de cada jogo (`bof4_options.c`,
@@ -386,6 +391,25 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    só monta e não conclui o setup, como no C++.
 3. **Configurações e Teclas:** linhas fixas com valor mudando no lugar, captura
    do controle.
+   *Feito (2026-11-26):* as abas de opções de cada jogo vêm do C do próprio jogo
+   (`proto/<jogo>/options.c`, `c/launcher_options.h`, `options.rs`), com perfis,
+   render, HDR, discos, idioma do jogo e do launcher em `ui/settings.rs`. A janela
+   Controles é a mesma janela sobre as abas do C de controles do jogo
+   (`proto/<jogo>/controls.c`, `c/launcher_controls.h`, `controls.rs`): escolhas,
+   botões de face, linhas fixas, títulos de seção e teclas. Uma linha de tecla
+   espera a nova tecla como o jogo (Esc cancela, Backspace/Delete deixa sem
+   tecla, linha de atalho leva o Ctrl/Alt/Shift junto, linha de botão aceita o
+   modificador sozinho); tecla já usada noutra linha da aba abre "Tecla em uso"
+   com Cancelar, Usar nas duas (ou Mover, quando o jogo não deixa as duas) e
+   Trocar. Grava keybinds.ini, config.ini, input.ini (faces, como o runtime
+   lê e escreve) e o arquivo próprio do jogo. Textos pt em
+   `proto/<jogo>/controls_pt.toml` (por texto inglês, com modelos `{}`);
+   `--selftest controls-ui DIR` lista a janela nos dois idiomas e falha se faltar
+   português. `--state 11` abre Controles e `12` o "Tecla em uso". Ficam de
+   fora: captura de botão do mouse; o GPUI não diferencia teclado numérico nem
+   modificador da direita (fica o da esquerda); o português só é conferido nos
+   textos do estado atual (rótulos que mudam com outra escolha podem faltar);
+   sem indicador de rolagem; as teclas reservadas do FM2.
 4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma
    mensagem assinada e mesma chave, reabre com `--updated`; teste com
    `--update-api` num servidor local (selftest update).

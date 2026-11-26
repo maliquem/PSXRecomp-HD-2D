@@ -35,6 +35,18 @@ pad_capture = false
 background = "launcher_art/background.jpg"
 wordmark = ["SAVAGE ARMS", "2"]
 
+[options]
+# shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
+adapter = "options.c"
+sources = ["K:/src/WildArms2Recomp/src/shared/wa2_options.c"]
+pt = "options_pt.toml"
+
+[controls]
+# shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
+adapter = "controls.c"
+sources = ["K:/src/WildArms2Recomp/src/shared/wa2_controls_model.c"]
+pt = "controls_pt.toml"
+
 [theme]
 surface = "#283838"
 field = "#203028"

@@ -1,0 +1,185 @@
+# Textos em português das Configurações, pelas chaves do C. O que faltar sai em inglês.
+[tabs]
+graphics = "Gráficos"
+crt = "CRT"
+filter = "Filtros"
+display = "Tela"
+turbo = "Turbo"
+
+[[profiles]]
+name = "Personalizado"
+help = "A sua mistura: nenhum perfil bate com ela."
+
+[[profiles]]
+name = "Original"
+help = "O visual original: todos os efeitos desligados."
+
+[[profiles]]
+name = "Equilibrado"
+help = "Os efeitos nos níveis mais leves."
+
+[[profiles]]
+name = "Alto"
+help = "Todos os efeitos no melhor nível."
+
+[[profiles]]
+name = "Deck"
+help = "O que um Steam Deck aguenta: só efeitos leves."
+
+[options."mode"]
+name = "Modo"
+help = "Tela cheia, uma janela sem borda por cima da tela, ou uma janela."
+labels = ["Sem borda", "Janela"]
+
+[options."size"]
+name = "Tamanho da janela"
+help = "A altura da janela: 240 linhas vezes este número."
+labels = ["1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"]
+
+[options."vsync"]
+name = "VSync"
+help = "Espera a tela: a imagem não rasga."
+labels = ["Desligado", "Ligado"]
+
+[options."downsample"]
+name = "Redução"
+help = "Uma imagem mais fina a partir da resolução alta."
+labels = ["Desligada", "Box", "Adaptativa"]
+
+[options."hdr"]
+name = "HDR"
+help = "Telas HDR: chega numa versão futura."
+labels = ["Em breve"]
+
+[options."aspect"]
+name = "Proporção"
+help = "16:9: mais do mapa nas laterais."
+labels = ["4:3", "16:9"]
+
+[options."res"]
+name = "Resolução"
+help = "Resolução interna: 3D mais nítido, mais trabalho para a placa."
+labels = ["Nativa", "2x", "3x", "4x", "5x", "6x", "7x", "8x"]
+
+[options."motion"]
+name = "Movimento suave"
+help = "Quadros intermediários, até a taxa da própria tela."
+labels = ["Desligado", "Ligado"]
+
+[options."aa"]
+name = "Anti-serrilhado"
+help = "Bordas lisas. 3D: só as bordas do 3D, o texto fica."
+labels = ["Desligado", "FXAA", "HQ", "3D"]
+
+[options."bloom"]
+name = "Bloom"
+help = "Tiros, explosões e fogo brilham."
+labels = ["Desligado", "Baixo", "Médio", "Alto"]
+
+[options."color"]
+name = "Cor"
+help = "Um tom de cor para as cenas em 3D."
+labels = ["Desligada", "Quente", "Viva", "Fria"]
+
+[options."vignette"]
+name = "Vinheta"
+help = "Cantos mais escuros nas cenas em 3D."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."ao"]
+name = "Oclusão ambiente"
+help = "Sombra onde paredes e chão se encontram."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."sun"]
+name = "Sol e lua"
+help = "Luz e sombras do sol, ou da lua à noite."
+labels = ["Desligado", "Baixo", "Médio", "Alto"]
+
+[options."glow"]
+name = "Luz dos tiros"
+help = "Tiros e explosões iluminam o cenário perto."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."fire"]
+name = "Luz do fogo"
+help = "O fogo ilumina o cenário, com sombras."
+labels = ["Desligada", "Baixa", "Média", "Alta"]
+
+[options."units"]
+name = "Sombras dos wanzers"
+help = "Os wanzers no mapa fazem sombra (experimental)."
+labels = ["Desligadas", "Baixas", "Médias", "Altas"]
+
+[options."crt"]
+name = "Filtro CRT"
+help = "A imagem de uma TV antiga."
+labels = ["Desligado", "Lottes", "Hyllian", "Geom"]
+
+[options."crt_curve"]
+name = "Curva"
+help = "Bordas da tela curvadas."
+labels = ["Desligada", "Ligada"]
+
+[options."crt_curvature"]
+name = "Curvatura"
+help = "Quanto a tela curva."
+
+[options."crt_mask"]
+name = "Máscara"
+help = "O desenho do fósforo da TV."
+labels = ["Desligada", "Grade", "Sombra"]
+
+[options."crt_scanlines"]
+name = "Linhas"
+help = "A forma das linhas de varredura."
+labels = ["Suaves", "Normais", "Fortes"]
+
+[options."crt_sharpness"]
+name = "Nitidez"
+help = "Entre as linhas: suave ou nítida."
+labels = ["Suave", "Nítida"]
+
+[options."crt_halo"]
+name = "Halo"
+help = "Um brilho suave em volta dos pixels claros."
+labels = ["Desligado", "Ligado"]
+
+[options."crt_brightness"]
+name = "Brilho"
+help = "O brilho da imagem CRT."
+
+[options."tex_filter"]
+name = "Cenário"
+help = "As texturas do cenário em 3D."
+labels = ["Nearest", "Bilinear", "Bilinear nítido", "JINC2", "Cúbico", "DCCI", "xBR", "Scale2x", "Scale3x", "MMPX"]
+
+[options."tex_edges"]
+name = "Bordas do cenário"
+help = "Bordas das texturas com filtro: PS1, limpa ou misturada."
+labels = ["PS1", "Limpa", "Mistura"]
+
+[options."spr_filter"]
+name = "Sprites"
+help = "Os wanzers e efeitos no mapa: ampliação de pixel art."
+labels = ["Nearest", "Scale2x", "Scale3x"]
+
+[options."spr_edges"]
+name = "Bordas dos sprites"
+help = "As bordas dos sprites com o filtro."
+labels = ["PS1", "Limpa"]
+
+[options."ui_filter"]
+name = "Menus"
+help = "Os menus e o texto."
+labels = ["Nearest", "Bilinear", "Bilinear nítido", "JINC2", "Cúbico", "DCCI", "xBR", "Scale2x", "Scale3x", "MMPX"]
+
+[options."turbo"]
+name = "Velocidade do turbo"
+help = "A velocidade máxima do turbo: uma cena pesada pode ir mais devagar."
+labels = ["2x", "4x", "6x", "8x"]
+
+[options."turbo_sound"]
+name = "Som no turbo"
+help = "O som no turbo. Suave não estala."
+labels = ["Original", "Suave"]

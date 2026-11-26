@@ -58,6 +58,17 @@ pub fn keybinds_load(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Like keybinds_load, but a missing file is written from what the C holds
+/// (its defaults, and any change made since): the first save of the Controls window.
+pub fn keybinds_load_or_create(dir: &Path) -> Result<()> {
+    let ini = dir.join("keybinds.ini");
+    let exe = c_path(&dir.join("launcher.exe"))?;
+    // SAFETY: as in keybinds_load.
+    unsafe { psx_keybinds_init(exe.as_ptr()) };
+    ensure!(ini.is_file(), "could not write {}", ini.display());
+    Ok(())
+}
+
 pub fn keybinds_save() {
     // SAFETY: no arguments; runs after keybinds_load on the same thread.
     unsafe { psx_keybinds_save() };

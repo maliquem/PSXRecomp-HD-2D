@@ -9,7 +9,8 @@
 //!   --shot OUT.png                draw one frame with the window hidden, save it, quit
 //!   --state N                     before --keys: 0 title, 1 settings, 2 disc, 3 languages,
 //!                                 4-7 install ready/running/failed/done, 8 More,
-//!                                 9 the uninstall question, 10 the game starting
+//!                                 9 the uninstall question, 10 the game starting,
+//!                                 11 Controls, 12 a Controls key already in use
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext
 //!   --dry-run                     never write the player's files; --shot and --state
 //!                                 imply it unless --allow-writes (a copy of the folder)
@@ -19,11 +20,13 @@
 
 #![windows_subsystem = "windows"]
 
+mod controls;
 mod disc;
 mod ffi;
 mod files;
 mod game;
 mod kit;
+mod options;
 mod pad;
 mod platform;
 mod player;
@@ -89,8 +92,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 10 {
-                    bail!("--state {}: use 0 to 10", args.state);
+                if args.state > 12 {
+                    bail!("--state {}: use 0 to 12", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,

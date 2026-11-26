@@ -227,6 +227,25 @@ pub fn renderer_vulkan_save(dir: &Path, vulkan: bool) -> io::Result<()> {
     toml_set(dir, "video", "renderer", if vulkan { "sdl_gpu" } else { "opengl" }.into())
 }
 
+/// `[video] key` as a whole number (supersampling, window_width, fullscreen).
+pub fn video_int(dir: &Path, key: &str) -> Option<i64> {
+    toml_get(dir, "video", key)?.as_integer()
+}
+
+pub fn video_int_save(dir: &Path, key: &str, v: i64) -> io::Result<()> {
+    toml_set(dir, "video", key, v.into())
+}
+
+/// `[video] vsync`: "off" and "immediate" are off; "on", "vsync", "adaptive"
+/// and "vrr" wait for the screen.
+pub fn vsync_load(dir: &Path) -> Option<bool> {
+    toml_get(dir, "video", "vsync")?.as_str().map(|s| !matches!(s, "off" | "immediate"))
+}
+
+pub fn vsync_save(dir: &Path, on: bool) -> io::Result<()> {
+    toml_set(dir, "video", "vsync", if on { "on" } else { "off" }.into())
+}
+
 /// The framework's own launcher stays closed: this one runs the game.
 pub fn framework_launcher_off(dir: &Path) -> io::Result<()> {
     toml_set(dir, "launcher", "skip_launcher", true.into())
