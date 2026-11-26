@@ -38,7 +38,7 @@ O que precisa sobreviver ao porte. "BoF4" e "WA2" indicam onde só um tem.
 | Instalar do disco | Escolhe o `.cue`, confere série e hash do disco, roda o kit escondido (`kit\python\python.exe kit\kit_build.py --cue <cue> --game-dir <dir>`) e lê o progresso de `build\progress.txt` | setup_screen :2095, install_screen :2001, comando :711 |
 | Dois discos (WA2) | SCPS-10089 e SCPS-10090; `[disc] cue` e `cue2` | `WildArms2Recomp\launcher\src\disc.cpp` |
 | Idioma do texto (WA2) | Passo de instalação: texto japonês (`WA2_TEXT=0`) ou inglês | WA2 `screens.cpp` :588 |
-| Configurações | Vídeo (janela, renderizador, HDR, filtro), som, memcard; grava `settings.toml` e a ini do launcher | config.cpp :487-525; adv_graphics_screen :3326 |
+| Configurações | As abas da tabela de opções do jogo (tela, HDR, gráficos, CRT, efeitos, luzes, filtros, turbo); grava `settings.toml` e a ini do launcher | config.cpp :487-525; adv_graphics_screen :3326 |
 | Teclas e controle | Teclado e controle por botão; captura do controle (só BoF4); grava `keybinds.ini` e `config.ini [KeyMap]` pelo código do framework | `controls_cfg.cpp` |
 | Update | Release mais recente do repositório do jogo no GitHub; zip + `.sig` ECDSA P-256 sobre `"<Nome> <versão>\n<sha256>"` com `assets\update-key.pub`; reabre com `--updated`; nunca mexe em saves | `update.cpp`, update_modal :1564, :1527 |
 | Manual | `manual_en.md` / `manual_pt.md`, idioma pelo sistema, troca na tela | manual_modal :2993, :2983 |
@@ -160,16 +160,25 @@ logo = "launcher_art/logo.png"
 en = "launcher/manual/manual_en.md"
 pt = "launcher/manual/manual_pt.md"
 
-[theme]                           # papéis, não cores soltas
-background = "#1d131e"
-surface    = "#392342"
-foreground = "#efe8cf"
-muted      = "#d8cfb2"
-primary    = "#d3803b"            # foco, cursor, ação padrão
-border     = "#5a3f63"
-success    = "#3d6a31"
-warning    = "#97560f"
-danger     = "#b0322a"
+[theme]                           # papéis, não cores soltas; valores do ui.h do launcher original
+surface      = "#b5ad8c"          # janela (pergaminho do BoF4)
+field        = "#a39b78"          # caixa de texto, caminho
+foreground   = "#393939"
+text_shadow  = "#9c9c7b"
+muted        = "#4f4a3e"
+border       = "#634a5a"
+bevel        = "#ded6ad"          # filete interno da janela
+selection    = "#d8b07c"          # linha em foco: fundo, filete e texto
+selection_line = "#dd5765"
+selection_ink  = "#c4362f"
+tab          = "#3a3436"          # aba ativa e o texto dela
+tab_ink      = "#efe8cf"
+bar          = "#848c73"          # barras de progresso e medidores
+primary      = "#634a5a"          # botão padrão
+on_primary   = "#efe8cf"
+success      = "#3d6a31"
+warning      = "#97560f"
+danger       = "#b0322a"
 font_display = "launcher/fonts/DotGothic16-Regular.ttf"
 font_body    = "launcher/fonts/DotGothic16-Regular.ttf"
 cursor = "triangle"               # forma do cursor de foco do jogo
@@ -193,6 +202,34 @@ kofi = "https://ko-fi.com/maliquem"
   com a tradução pt-BR que está sendo terminada; o jogo também troca por dentro,
   então o launcher só grava a chave que o jogo lê e mostra o valor atual. Na
   primeira vez, o valor inicial segue o idioma do sistema.
+- Cores das janelas (pedido dela, 2026-11-26): cada janela usa as cores do
+  launcher original do jogo, tiradas do `ui.h` dele (BoF4: pergaminho com borda
+  vinho e filete claro; WA2: verde-escuro com borda dourada; FM2: o tema atual).
+  A arte e o menu da tela-título continuam como no mockup. Dois pares do BoF4
+  ficam abaixo de 4.5:1 de propósito, por fidelidade: texto fraco #4f4a3e no
+  pergaminho (cerca de 3.9:1) e texto em foco #c4362f no fundo de seleção
+  (cerca de 3.1:1). O `build.rs` aceita esses pares só com `allow_low_contrast`
+  declarado no `launcher.toml`, para ela decidir.
+- Todas as opções do original (pedido dela, 2026-11-26): as Configurações não
+  têm lista própria. Abas, linhas, valores, padrões, peso na placa, "pede outra
+  opção" e perfis vêm da tabela de opções de cada jogo (`bof4_options.c`,
+  `wa2_options.c`, `fm2_options.c`), lida pela mesma FFI. Abas de hoje: BoF4
+  Tela, HDR, Gráficos, CRT, Efeitos, Luzes, Filtros; WA2 Tela, Gráficos, CRT,
+  Filtros; FM2 Gráficos, CRT, Filtros, Tela, Turbo. O launcher só soma duas
+  abas suas: Jogo (disco, idioma do jogo, abrir pela Steam) e Launcher (idioma,
+  procurar update). Uma opção que depende de outra desligada aparece apagada,
+  com o motivo, e não recebe foco.
+- Teclas e controle saem do modelo de controles de cada jogo
+  (`bof4_controls_model.c`: Controle, Teclado, Mouse; `wa2_controls_model.c`:
+  Controle, Teclado; FM2, sem launcher hoje, usa a lista genérica de botões do
+  framework). Tecla já usada por outra ação abre a pergunta antes de trocar.
+- Setup inicial (pedido dela, 2026-11-26): os passos do original, mais o idioma
+  do jogo. BoF4: Disco, Idioma, Hacks, Conquistas, Backup, Steam, Instalar.
+  WA2 e FM2: Disco(s), Idioma, Conquistas, Backup, Steam, Instalar. O disco
+  mostra os estados do `disc.cpp` (nenhum, imagem completa com faixas e série,
+  erro com o motivo) e Continuar só acende com o disco certo. Instalar tem
+  pronto, montando (com detalhes), parou (abrir o log, tentar de novo) e pronto
+  para jogar.
 
 ---
 
