@@ -580,6 +580,22 @@ if(BUILD_TESTING)
                 --sdl-library "$<TARGET_FILE:SDL3::SDL3-static>"
                 --output "${CMAKE_CURRENT_BINARY_DIR}/gl-hd-texture-results")
         set_tests_properties(gl_hd_texture_pack_test PROPERTIES LABELS "gpu;opengl;hardware" TIMEOUT 180)
+        # The same fixture on renderer = "sdl_gpu" (sgl over SDL_GPU/Vulkan).
+        if(TARGET psx_sgl_shadercomp)
+            add_test(NAME sgl_hd_texture_pack_test
+                COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_gl_texture_filter.py"
+                    --hd-pack --fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gl_hd_texture_pack.c"
+                    --cc "${CMAKE_C_COMPILER}" --cxx "${CMAKE_CXX_COMPILER}"
+                    --webp-include "$<TARGET_PROPERTY:psx_texture_image_decode,PSX_WEBP_INCLUDE_DIR>"
+                    --webp-decoder "$<TARGET_FILE:webpdecoder>"
+                    --sgl-include "$<TARGET_PROPERTY:psx_sgl_shadercomp,INTERFACE_INCLUDE_DIRECTORIES>"
+                    --sgl-library "$<TARGET_FILE:glslang>;$<TARGET_FILE:glslang-default-resource-limits>;$<TARGET_FILE:spirv-cross-hlsl>;$<TARGET_FILE:spirv-cross-msl>;$<TARGET_FILE:spirv-cross-glsl>;$<TARGET_FILE:spirv-cross-core>"
+                    --sdl-include "$<TARGET_PROPERTY:SDL3::Headers,INTERFACE_INCLUDE_DIRECTORIES>"
+                    --sdl-library "$<TARGET_FILE:SDL3::SDL3-static>"
+                    --output "${CMAKE_CURRENT_BINARY_DIR}/sgl-hd-texture-results")
+            set_tests_properties(sgl_hd_texture_pack_test PROPERTIES LABELS "gpu;sdl_gpu;hardware" TIMEOUT 180)
+        endif()
         # [video] fmv_chroma_smoothing: 24-bit presents lose their 2x2 chroma
         # blocks, luma kept; 15-bit presents and off are byte-identical.
         add_test(NAME gl_fmv_chroma_test

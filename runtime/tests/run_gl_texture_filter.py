@@ -23,6 +23,10 @@ def main():
     parser.add_argument('--webp-include')
     parser.add_argument('--webp-decoder')
     parser.add_argument('--argument', action='append', default=[])
+    # The same fixture on sgl (the sdl_gpu renderer): glslang + SPIRV-Cross
+    # headers and static libraries, ';'-separated; runs with PSX_GL_IMPL=sgl.
+    parser.add_argument('--sgl-include')
+    parser.add_argument('--sgl-library')
     args=parser.parse_args()
     fw=Path(__file__).resolve().parents[2]
     out=Path(args.output).resolve(); out.mkdir(parents=True,exist_ok=True)
@@ -40,6 +44,9 @@ def main():
            '-ffunction-sections','-fdata-sections','-I',fw/'runtime/include','-I',fw/'runtime/src']
     for include in args.sdl_include.split(';'):
         if include: flags+=['-I',include]
+    if args.sgl_library:
+        if not args.cxx or not args.sgl_include: parser.error('--sgl-library requires --cxx and --sgl-include')
+        flags.append('-DPSX_HAVE_SGL=1')
     sources=[('probe',args.fixture.resolve() if args.fixture else fw/'runtime/tests/test_gl_texture_filter.c'),
              ('sw',fw/'runtime/src/gpu_sw_renderer.c'),('fi',fw/'runtime/src/frame_interpolation.c'),
              ('rp',fw/'runtime/src/render_pass_plan.c')]
@@ -55,8 +62,16 @@ def main():
     # The renderer calls the in-game overlay hook (host_overlay.c) at present.
     if (fw/'runtime/src' / "host_overlay.c").exists():
         sources.append(("hov", fw/'runtime/src' / "host_overlay.c"))
+    if args.sgl_library:
+        sources+=[('sgl_gl',fw/'runtime/src/sgl/sgl_gl.c'),('sgl_gpu',fw/'runtime/src/sgl/sgl_gpu.c')]
     for name,source in sources:
         obj=out/(name+'.o'); run([args.cc,*flags,'-c',source,'-o',obj]); objects.append(obj)
+    if args.sgl_library:
+        cppflags=[arg if arg!='-std=gnu11' else '-std=c++17' for arg in flags]
+        for include in args.sgl_include.split(';'):
+            if include: cppflags+=['-I',include]
+        obj=out/'sgl_shader.o'
+        run([args.cxx,*cppflags,'-c',fw/'runtime/src/sgl/sgl_shader.cpp','-o',obj]); objects.append(obj)
     if args.hd_pack:
         if not args.cxx: parser.error('--hd-pack requires --cxx')
         if not args.webp_include or not args.webp_decoder:
@@ -79,7 +94,9 @@ def main():
         libraries+=['-liconv','-Wl,-dead_strip']
     else: libraries+=['-lGL','-ldl','-lpthread']
     if platform.system()!='Darwin': libraries+=['-Wl,--gc-sections']
-    run([args.cxx if args.hd_pack else args.cc,*objects,args.sdl_library,'-o',exe,*libraries])
+    sgl_libraries=[x for x in (args.sgl_library or '').split(';') if x]
+    linker=args.cxx if args.hd_pack or sgl_libraries else args.cc
+    run([linker,*objects,args.sdl_library,*sgl_libraries,'-o',exe,*libraries])
     if not args.build_only:
         arguments=list(args.argument)
         if args.hd_pack:
@@ -87,9 +104,10 @@ def main():
             (pack/'beetle'/'demo-texture-replacements').mkdir(parents=True,exist_ok=True)
             (pack/'beetle-other'/'demo-texture-replacements').mkdir(parents=True,exist_ok=True)
             arguments=[pack]
-        run([exe,*arguments],{'PSX_GL_HIRES_WINDOW':'0'} if args.hd_pack else None)
-        if args.hd_pack: run([exe,*arguments],{'PSX_GL_HIRES_WINDOW':'1'})
-        if args.hd_pack: run([exe,'--native-baseline'],{'PSX_GL_HIRES_WINDOW':'1'})
+        impl={'PSX_GL_IMPL':'sgl'} if sgl_libraries else {}
+        run([exe,*arguments],{**impl,'PSX_GL_HIRES_WINDOW':'0'} if args.hd_pack else impl or None)
+        if args.hd_pack: run([exe,*arguments],{**impl,'PSX_GL_HIRES_WINDOW':'1'})
+        if args.hd_pack: run([exe,'--native-baseline'],{**impl,'PSX_GL_HIRES_WINDOW':'1'})
     return 0
 
 if __name__=='__main__':
