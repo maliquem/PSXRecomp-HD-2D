@@ -9,3 +9,28 @@ include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 pub fn config() -> GameConfig {
     toml::from_str(GAME_TOML).expect("launcher.toml was validated at build time")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOF4: &str = include_str!("../proto/bof4/launcher.toml");
+
+    #[test]
+    fn prototype_configs_are_valid() {
+        for text in [BOF4, include_str!("../proto/wa2/launcher.toml"), include_str!("../proto/fm2/launcher.toml")] {
+            let cfg: GameConfig = toml::from_str(text).unwrap();
+            assert_eq!(validate(&cfg), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn bad_colour_and_unlisted_low_contrast_are_refused() {
+        let mut cfg: GameConfig = toml::from_str(BOF4).unwrap();
+        cfg.theme.allow_low_contrast.clear();
+        let errors = validate(&cfg);
+        assert!(errors.iter().any(|e| e.contains("muted/surface") && e.contains("below 4.5:1")), "{errors:?}");
+        cfg.theme.border = "red".into();
+        assert!(validate(&cfg).iter().any(|e| e.contains("theme.border = \"red\"")));
+    }
+}

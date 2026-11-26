@@ -76,87 +76,100 @@ fn run(tx: UnboundedSender<Nav>) {
             None => 1000,
         };
         let mut event = std::mem::MaybeUninit::<SDL_Event>::zeroed();
-        // SAFETY: SDL writes a whole SDL_Event when it returns true.
+        // SAFETY: SDL writes a whole SDL_Event when it returns true, and only
+        // then is it read.
         let got = unsafe { SDL_WaitEventTimeout(event.as_mut_ptr(), timeout) };
-        if !got {
-            if let Some((input, at)) = held {
-                if Instant::now() >= at {
-                    if tx.unbounded_send(input).is_err() {
-                        return;
-                    }
-                    held = Some((input, Instant::now() + REPEAT_EVERY));
-                }
-            }
-            continue;
-        }
-        // SAFETY: the union member read matches the event type checked.
-        let event = unsafe { event.assume_init() };
-        let kind = SDL_EventType(unsafe { event.r#type });
-        let send = |input: Nav, held: &mut Option<(Nav, Instant)>| {
-            if is_direction(input) {
-                *held = Some((input, Instant::now() + REPEAT_DELAY));
-            }
-            tx.unbounded_send(input).is_ok()
-        };
-        let alive = match kind {
-            SDL_EVENT_GAMEPAD_ADDED => {
-                // SAFETY: gdevice is the member for device events.
-                unsafe { SDL_OpenGamepad(event.gdevice.which) };
-                true
-            }
-            SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
-                let button = unsafe { event.gbutton.button } as i32;
-                match button_input(button) {
-                    Some(input) => send(input, &mut held),
-                    None => true,
-                }
-            }
-            SDL_EVENT_GAMEPAD_BUTTON_UP => {
-                let button = unsafe { event.gbutton.button } as i32;
-                if held.is_some_and(|(h, _)| Some(h) == button_input(button)) {
-                    held = None;
-                }
-                true
-            }
-            SDL_EVENT_GAMEPAD_AXIS_MOTION => {
-                let (axis, value) = unsafe { (SDL_GamepadAxis(event.gaxis.axis as i32), event.gaxis.value) };
-                let dir = match axis {
-                    SDL_GAMEPAD_AXIS_LEFTX => Some((Nav::Left, Nav::Right)),
-                    SDL_GAMEPAD_AXIS_LEFTY => Some((Nav::Up, Nav::Down)),
-                    _ => None,
-                };
-                match dir {
-                    Some((neg, pos)) => {
-                        let now = if value <= -STICK_ON {
-                            Some(neg)
-                        } else if value >= STICK_ON {
-                            Some(pos)
-                        } else if value.abs() < STICK_OFF {
-                            None
-                        } else {
-                            stick.filter(|s| *s == neg || *s == pos)
-                        };
-                        let on_this_axis = stick.is_some_and(|s| s == neg || s == pos);
-                        if now != stick && (now.is_some() || on_this_axis) {
-                            stick = now;
-                            match now {
-                                Some(input) => send(input, &mut held),
-                                None => {
-                                    held = None;
-                                    true
-                                }
-                            }
-                        } else {
-                            true
-                        }
-                    }
-                    None => true,
-                }
-            }
-            _ => true,
-        };
-        if !alive {
+        if got && !handle(unsafe { event.assume_init() }, &tx, &mut held, &mut stick) {
             return;
         }
+        // Checked after every wake-up, not only on timeouts: a stick that keeps
+        // sending small axis changes must not hold back the repeat.
+        if let Some((input, at)) = held {
+            if Instant::now() >= at {
+                if tx.unbounded_send(input).is_err() {
+                    return;
+                }
+                held = Some((input, Instant::now() + REPEAT_EVERY));
+            }
+        }
+    }
+}
+
+/// Turns one SDL event into navigation; false once the UI side is gone.
+fn handle(event: SDL_Event, tx: &UnboundedSender<Nav>, held: &mut Option<(Nav, Instant)>, stick: &mut Option<Nav>) -> bool {
+    // SAFETY: the union member read matches the event type checked.
+    let kind = SDL_EventType(unsafe { event.r#type });
+    let send = |input: Nav, held: &mut Option<(Nav, Instant)>| {
+        if is_direction(input) {
+            *held = Some((input, Instant::now() + REPEAT_DELAY));
+        }
+        tx.unbounded_send(input).is_ok()
+    };
+    match kind {
+        SDL_EVENT_GAMEPAD_ADDED => {
+            // SAFETY: gdevice is the member for device events.
+            unsafe { SDL_OpenGamepad(event.gdevice.which) };
+            true
+        }
+        SDL_EVENT_GAMEPAD_REMOVED => {
+            // SAFETY: as above; a null gamepad (never opened) is skipped.
+            unsafe {
+                let pad = SDL_GetGamepadFromID(event.gdevice.which);
+                if !pad.is_null() {
+                    SDL_CloseGamepad(pad);
+                }
+            }
+            true
+        }
+        SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+            let button = unsafe { event.gbutton.button } as i32;
+            match button_input(button) {
+                Some(input) => send(input, held),
+                None => true,
+            }
+        }
+        SDL_EVENT_GAMEPAD_BUTTON_UP => {
+            let button = unsafe { event.gbutton.button } as i32;
+            if held.is_some_and(|(h, _)| Some(h) == button_input(button)) {
+                *held = None;
+            }
+            true
+        }
+        SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+            let (axis, value) = unsafe { (SDL_GamepadAxis(event.gaxis.axis as i32), event.gaxis.value) };
+            let dir = match axis {
+                SDL_GAMEPAD_AXIS_LEFTX => Some((Nav::Left, Nav::Right)),
+                SDL_GAMEPAD_AXIS_LEFTY => Some((Nav::Up, Nav::Down)),
+                _ => None,
+            };
+            match dir {
+                Some((neg, pos)) => {
+                    let now = if value <= -STICK_ON {
+                        Some(neg)
+                    } else if value >= STICK_ON {
+                        Some(pos)
+                    } else if value.abs() < STICK_OFF {
+                        None
+                    } else {
+                        stick.filter(|s| *s == neg || *s == pos)
+                    };
+                    let on_this_axis = stick.is_some_and(|s| s == neg || s == pos);
+                    if now != *stick && (now.is_some() || on_this_axis) {
+                        *stick = now;
+                        match now {
+                            Some(input) => send(input, held),
+                            None => {
+                                *held = None;
+                                true
+                            }
+                        }
+                    } else {
+                        true
+                    }
+                }
+                None => true,
+            }
+        }
+        _ => true,
     }
 }

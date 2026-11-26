@@ -195,9 +195,11 @@ cursor = "triangle"               # forma do cursor de foco do jogo
 kofi = "https://ko-fi.com/maliquem"
 ```
 
-- O tema vira um `Theme` do gpui-kit na partida: as telas só usam
-  `cx.theme()` com papéis (fundo, superfície, texto, primário, borda, estados),
-  nunca hex no código, como pedem as Design Guides.
+- O tema vira um `Palette` global do launcher na partida (`ui/theme.rs`): as
+  telas só usam papéis (fundo, superfície, texto, primário, borda, estados, e os
+  da tela-título e da moldura, que o `Theme` do gpui-kit não tem), nunca hex no
+  código, como pedem as Design Guides. Se o porte usar componentes do kit, o
+  `Theme` dele recebe as mesmas cores na partida.
 - Uma tela ou recurso que o jogo não declara não aparece (sem hacks, sem
   RetroAchievements, um disco só).
 - O `build.rs` valida o arquivo no build do jogo e recusa com mensagem clara campo
@@ -213,10 +215,11 @@ kofi = "https://ko-fi.com/maliquem"
 - Cores das janelas (pedido dela, 2026-11-26): cada janela usa as cores do
   launcher original do jogo, tiradas do `ui.h` dele (BoF4: pergaminho com borda
   vinho e filete claro; WA2: verde-escuro com borda dourada; FM2: o tema atual).
-  A arte e o menu da tela-título continuam como no mockup. Dois pares do BoF4
+  A arte e o menu da tela-título continuam como no mockup. Três pares do BoF4
   ficam abaixo de 4.5:1 de propósito, por fidelidade: texto fraco #4f4a3e no
-  pergaminho (cerca de 3.9:1) e texto em foco #c4362f no fundo de seleção
-  (cerca de 3.1:1). O `build.rs` aceita esses pares só com `allow_low_contrast`
+  pergaminho (cerca de 3.9:1), texto em foco #c4362f no fundo de seleção
+  (cerca de 3.1:1) e texto #393939 nas caixas de texto #a39b78 (cerca de
+  4.1:1). O `build.rs` aceita esses pares só com `allow_low_contrast`
   declarado no `launcher.toml`, para ela decidir.
 - Todas as opções do original (pedido dela, 2026-11-26): as Configurações não
   têm lista própria. Abas, linhas, valores, padrões, peso na placa, "pede outra
@@ -311,8 +314,10 @@ Se o item 2 ou o 4 não fechar, para e volta para ela antes de seguir.
 2. Feito, falta conferir com um controle de verdade: thread SDL3 só com
    gamepad (SDL 3.4.20 do `sdl3-sys`, o framework fixa 3.4.10), D-pad e
    analógico com repetição, A/B, LB/RB nas abas; só age com a janela em foco.
-3. Passa nas fotos: fontes no grade de 16 pixels do dispositivo, logo ampliado
-   por fator inteiro (vizinho mais próximo) ou reduzido quando não cabe.
+3. Passa nas fotos: fontes na grade de 16 pixels do dispositivo, logo ampliado
+   por fator inteiro (vizinho mais próximo) ou reduzido quando não cabe. O
+   fundo é ilustração (jpg) e cobre a janela com escala suave; se algum jogo
+   trouxer fundo em pixel art, ele ganha o mesmo tratamento do logo.
 4. Passa: a janela escondida só ganha tamanho de verdade depois de um
    `resize`; aí desenha e grava. 2560×1600 na escala 2.
 5. Medido sozinho na fila, 5 vezes cada, BoF4:
@@ -325,6 +330,10 @@ Se o item 2 ou o 4 não fechar, para e volta para ela antes de seguir.
 
    O exe maior é o GPUI e o DirectX dele. CPU parada não foi medida: precisa
    da janela visível na tela dela.
+
+Fica para o porte: a janela tem 1280×800 lógicos fixos e não cabe numa tela
+1920×1080 a 150% (área útil de 1280×720). O porte reduz o conteúdo por igual
+quando a tela é menor, como o launcher C++ faz.
 
 ---
 

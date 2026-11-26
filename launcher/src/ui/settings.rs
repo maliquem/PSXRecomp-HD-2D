@@ -79,9 +79,9 @@ fn lang_index(choice: LangChoice) -> usize {
 }
 
 impl LauncherView {
-    fn tabs(&self) -> [&'static str; 2] {
+    fn tabs(&self) -> [&'static str; 3] {
         let t = self.text();
-        [t.tab_video, t.tab_launcher]
+        [t.tab_video, t.tab_game, t.tab_launcher]
     }
 
     fn rows(&self) -> Vec<Row> {
@@ -107,18 +107,16 @@ impl LauncherView {
                     ..row(RowId::Widescreen, t.widescreen_hack, on_off, s.widescreen)
                 },
             ],
-            _ => {
-                let mut rows = vec![row(
-                    RowId::LauncherLang,
-                    t.launcher_language,
-                    vec![t.system.into(), "English".into(), "Português".into()],
-                    lang_index(self.lang_choice),
-                )];
-                if !s.game_text_values.is_empty() {
-                    rows.push(row(RowId::GameText, t.game_text, s.game_text_values.clone(), s.game_text));
-                }
-                rows
-            }
+            1 => match s.game_text_values.is_empty() {
+                true => vec![],
+                false => vec![row(RowId::GameText, t.game_text, s.game_text_values.clone(), s.game_text)],
+            },
+            _ => vec![row(
+                RowId::LauncherLang,
+                t.launcher_language,
+                vec![t.system.into(), "English".into(), "Português".into()],
+                lang_index(self.lang_choice),
+            )],
         }
     }
 
@@ -235,9 +233,23 @@ impl LauncherView {
             .children(self.rows().into_iter().enumerate().map(|(i, row)| {
                 let focused = i == self.settings.focus && row.off.is_none();
                 let ink = if focused { p.selection_ink } else if row.off.is_some() { p.muted } else { p.foreground };
-                let arrow = |glyph: &'static str, at_end: bool| {
+                let id = row.id;
+                let arrow = |glyph: &'static str, delta: isize, at_end: bool| {
                     let opacity = if at_end { 0.15 } else if focused { 1.0 } else { 0.45 };
-                    div().opacity(opacity).child(glyph)
+                    div()
+                        .id((if delta < 0 { "less" } else { "more" }, i))
+                        .px(px(6.))
+                        .opacity(opacity)
+                        .when(row.off.is_none(), |el| {
+                            el.on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                                // The arrow steps its own way; the row's click must not add +1.
+                                cx.stop_propagation();
+                                view.settings.focus = i;
+                                view.change(id, delta, false);
+                                cx.notify();
+                            }))
+                        })
+                        .child(glyph)
                 };
                 let value = match row.off {
                     Some(why) => div().flex_1().flex().justify_end().text_color(p.muted).child(why),
@@ -247,11 +259,10 @@ impl LauncherView {
                         .items_center()
                         .justify_between()
                         .gap(px(12.))
-                        .child(arrow("<", row.index == 0))
+                        .child(arrow("<", -1, row.index == 0))
                         .child(div().flex_1().flex().justify_center().child(row.value.clone()))
-                        .child(arrow(">", row.index + 1 == row.count)),
+                        .child(arrow(">", 1, row.index + 1 == row.count)),
                 };
-                let id = row.id;
                 div()
                     .id(("row", i))
                     .relative()

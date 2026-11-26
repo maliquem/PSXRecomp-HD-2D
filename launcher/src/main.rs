@@ -55,7 +55,12 @@ fn parse_args() -> Result<Args> {
         let mut value = || it.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
             "--shot" => args.shot = Some(value()?.into()),
-            "--state" => args.state = value()?.parse().context("--state")?,
+            "--state" => {
+                args.state = value()?.parse().context("--state")?;
+                if args.state > 1 {
+                    bail!("--state {}: use 0 (title) or 1 (settings)", args.state);
+                }
+            }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
             "--lang" => {
                 args.lang = Some(match value()?.as_str() {
@@ -79,13 +84,19 @@ fn parse_args() -> Result<Args> {
 }
 
 fn main() {
-    let result = parse_args().and_then(|args| match &args.selftest_controls {
+    ffi::use_utf8_paths();
+    let args = parse_args();
+    let quiet = args.as_ref().map_or(true, |a| a.shot.is_some() || a.selftest_controls.is_some());
+    let result = args.and_then(|args| match &args.selftest_controls {
         Some(dir) => ffi::selftest_controls(dir),
         None => run(args),
     });
     if let Err(e) = result {
-        // Shown when run from a console or with stderr redirected (test runs).
+        // Test runs read stderr; a player who double-clicked gets a message box.
         eprintln!("{e:#}");
+        if !quiet {
+            ffi::error_box("Launcher", &format!("{e:#}"));
+        }
         std::process::exit(1);
     }
 }
@@ -147,7 +158,6 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
         })
     })?;
 
-    let Some(path) = args.shot.clone() else { return Ok(()) };
     let (state, keys) = (args.state, args.keys.clone());
     view.update(cx, |view, cx| {
         if state == 1 {
@@ -157,6 +167,7 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
             view.nav(k, cx);
         }
     });
+    let Some(path) = args.shot.clone() else { return Ok(()) };
     // A hidden window has no device-sized render target until it gets a real
     // size (Windows sends that on resize, not on create), so resize first and
     // draw once the resize has run.

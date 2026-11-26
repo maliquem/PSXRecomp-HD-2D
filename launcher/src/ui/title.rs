@@ -123,11 +123,12 @@ impl LauncherView {
                         }
                     }))
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                        if view.screen == Screen::Title {
-                            view.focus_menu(i);
-                            view.activate(item, cx);
-                            cx.notify();
-                        }
+                        // With Settings open a click on the menu leaves it first,
+                        // so the mouse alone can always get back out.
+                        view.screen = Screen::Title;
+                        view.focus_menu(i);
+                        view.activate(item, cx);
+                        cx.notify();
                     }))
                     .child(item.label(t))
             }))
@@ -168,7 +169,9 @@ impl LauncherView {
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
                     .child(hint("Q E", t.hint_tabs))
-                    .child(hint("Esc", t.hint_back)),
+                    .child(hint("Esc", t.hint_back).id("hint-back").cursor_pointer().on_click(cx.listener(
+                        |view, _: &ClickEvent, _, cx| view.nav(crate::pad::Nav::Back, cx),
+                    ))),
             });
 
         div()

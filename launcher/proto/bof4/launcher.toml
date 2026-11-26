@@ -57,7 +57,8 @@ font_body = "../fonts/DotGothic16-Regular.ttf"
 font_display_family = "DotGothic16"
 font_body_family = "DotGothic16"
 cursor = "triangle"
-# Kept from the original launcher on purpose (her decision, plan section 3).
+# The original launcher's colours, kept on purpose; plan section 3 lists the
+# three pairs for her to decide.
 allow_low_contrast = ["muted/surface", "selection_ink/selection", "foreground/field"]
 frame_border = 3
 frame_bevel = 2
