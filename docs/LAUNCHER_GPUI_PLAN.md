@@ -1,0 +1,312 @@
+# Plano: launcher único em Rust + GPUI
+
+Status: proposta, aguardando aprovação da dona (2026-11-26). Nada foi portado.
+
+Uma base de código só, com o mesmo comportamento e as mesmas telas, de onde
+cada jogo monta e entrega o seu próprio exe de launcher, com nome, ícone,
+cores, fontes e imagens dele. Não existe um launcher que escolhe o jogo. Isso
+substitui as cópias
+C++ + SDL3 + Dear ImGui que hoje vivem em cada jogo
+(`BreathOfFire4Recomp\launcher`, ~11 mil linhas; `WildArms2Recomp\launcher`,
+~8 mil linhas, cópia adaptada). Primeiros jogos: Wyrmbreath IV (Breath of Fire
+IV), Savage Arms 2 (Wild Arms 2), Vanguard Sortie II (Front Mission 2, que ainda
+não tem launcher).
+
+Decisões já tomadas por ela (2026-11-26): Rust + GPUI (gpui-kit); o launcher
+inteiro anda por controle e por mouse, com foco sempre visível; interface em
+inglês e português, escolhida pelo idioma do sistema; cada jogo mantém suas
+cores e tema como base; mockup de todas as telas; direção visual "Tela-título"
+(o launcher é a tela-título do jogo: arte cheia, menu à esquerda com o cursor do
+jogo, cada tela abre como janela de RPG à direita); opção de idioma do texto do
+jogo além do idioma da interface.
+
+Contexto de produto: [`launcher/PRODUCT.md`](../launcher/PRODUCT.md). Contrato
+visual: `launcher/.impeccable/surfaces/launcher.md`. Mockup navegável (fora do
+repositório, por usar arte dos jogos):
+`K:\src\psxrecomp-gestao\launcher-mockups\launcher-telas.html`, montado por
+`build.py` a partir de `launcher.src.html`.
+
+---
+
+## 1. O que os launchers de hoje fazem
+
+O que precisa sobreviver ao porte. "BoF4" e "WA2" indicam onde só um tem.
+
+| Tela / função | O que faz | Onde (BoF4) |
+| --- | --- | --- |
+| Início | Jogar, estado da instalação, atalhos para as outras telas, Ko-fi no rodapé | `screens.cpp` main_screen :1748, rodapé :1700 |
+| Instalar do disco | Escolhe o `.cue`, confere série e hash do disco, roda o kit escondido (`kit\python\python.exe kit\kit_build.py --cue <cue> --game-dir <dir>`) e lê o progresso de `build\progress.txt` | setup_screen :2095, install_screen :2001, comando :711 |
+| Dois discos (WA2) | SCPS-10089 e SCPS-10090; `[disc] cue` e `cue2` | `WildArms2Recomp\launcher\src\disc.cpp` |
+| Idioma do texto (WA2) | Passo de instalação: texto japonês (`WA2_TEXT=0`) ou inglês | WA2 `screens.cpp` :588 |
+| Configurações | Vídeo (janela, renderizador, HDR, filtro), som, memcard; grava `settings.toml` e a ini do launcher | config.cpp :487-525; adv_graphics_screen :3326 |
+| Teclas e controle | Teclado e controle por botão; captura do controle (só BoF4); grava `keybinds.ini` e `config.ini [KeyMap]` pelo código do framework | `controls_cfg.cpp` |
+| Update | Release mais recente do repositório do jogo no GitHub; zip + `.sig` ECDSA P-256 sobre `"<Nome> <versão>\n<sha256>"` com `assets\update-key.pub`; reabre com `--updated`; nunca mexe em saves | `update.cpp`, update_modal :1564, :1527 |
+| Manual | `manual_en.md` / `manual_pt.md`, idioma pelo sistema, troca na tela | manual_modal :2993, :2983 |
+| Hacks (BoF4) | Aplica patches no disco (vcdiff + xz, ferramenta GPL `bof4_hackdisc.exe`); `[hacks] japanese_disc` | hacks_modal :2762, `hackfiles.cpp` |
+| Conquistas | RetroAchievements: entrar, modo, lista; `retroachievements.ini` | achievements_screen :2346, login_modal :2541 |
+| Saves e backup | Cópia dos saves, pasta de nuvem (`--cloud-home`) | `userdata.cpp`, files_modal :1412 |
+| Atalho na Steam | Escreve `shortcuts.vdf`, arte do SteamGridDB | steam_modal :2611, `steam.cpp` |
+| Desinstalar | Apaga o que o kit gerou, chave de registro do desinstalador | uninstall_modal :1653 |
+| Abrir o jogo | `<exe> --no-launcher` (pula o launcher interno do runtime) | :906 |
+
+Diferenças por jogo, que viram configuração (seção 3): nome público, exe,
+série(s) do disco, repositório e chave do update, id do RetroAchievements
+(WA2 11313), chave de registro, pasta do jogador (`Documents\My Games\<nome>`),
+nome da ini do launcher (`bof4_launcher.ini`, `sa2_launcher.ini`), hacks,
+passo de idioma, captura do controle, arte e paleta.
+
+### Opções de linha de comando (iguais nos dois, `main.cpp` :85-116)
+
+`--play`, `--dry-run`, `--allow-writes`, `--game-dir DIR`, `--steam-root DIR`,
+`--shot out.png`, `--keys`, `--state N`, `--install CUE`, `--uninstall`,
+`--update-api URL`, `--cloud-home DIR`, `--selftest NAME [ARG]` (hacks,
+controls, disc, files, userdata, restamp, update, steam, login, ra) e `--updated`
+(vindo do próprio update). `--shot` e `--state` ligam `--dry-run` sozinhos, a
+menos que venha `--allow-writes`. Variáveis de teste: `BOF4_TEST_SGDB_KEY`,
+`BOF4_TEST_PASS`.
+
+Quem usa: no BoF4, `tools\local\fps60\wt.py`, `tools\local\sgl\*.py`,
+`tools\local\turbo_audio\*.py`, `tools\perf_walk.py`, `tools\local\prof_*.py`.
+
+---
+
+## 2. Onde mora no framework
+
+- **A base comum** mora no framework, na pasta `launcher/` da raiz, irmã de
+  `runtime/` e `recompiler/`: um workspace Cargo próprio (`launcher/Cargo.toml`)
+  com o crate `psxrecomp-launcher` (todas as telas e o comportamento). Fica fora
+  do CMake do runtime: o runtime não depende dele e ele não depende do runtime,
+  a não ser pelos arquivos C da seção 4. Os jogos já trazem o framework como
+  submódulo (`psxrecomp/`), então a base chega a cada um sem cópia.
+- **O que é de cada jogo** mora no repositório do jogo, em `launcher/`:
+  `launcher.toml` (seção 3), as fontes, o ícone, o manual en/pt e a chave do
+  update. Nenhuma linha de código Rust por jogo; se um dia um jogo precisar de
+  uma tela só dele, ela entra na base, ligada por `[features]`.
+- **Cada exe é montado no build do jogo.** O CMake do jogo chama uma função nova
+  do framework,
+  `psxrecomp_add_launcher(OUTPUT "Wyrmbreath IV Launcher.exe" CONFIG launcher/launcher.toml)`,
+  que roda `cargo build --release` com `PSX_LAUNCHER_GAME=<caminho do launcher.toml>`.
+  O `build.rs` lê esse arquivo, valida, e grava dentro do exe a configuração, o
+  tema, as fontes, o ícone e os dados de versão do Windows (nome do produto,
+  descrição) do jogo. Sai um exe com a identidade do jogo, que não depende de
+  arquivo de configuração ao lado e não serve para outro jogo. O `target/` é
+  separado por jogo (`<build do jogo>/launcher-target`), para dois jogos não
+  trocarem arquivos no meio do build.
+- Ficam fora do exe, ao lado dele: o manual (o jogador pode ler o arquivo) e a
+  arte, que continua local (`launcher_art\`, fora do git) ou do SteamGridDB, como
+  hoje.
+- Alvo Rust `x86_64-pc-windows-msvc` (toolchain em `K:\rust`, MSVC em
+  `K:\BuildTools`). Todo build pela fila
+  (`pwsh -NoProfile -File ~/.claude/scripts/fila-build.ps1 -Nome launcher-gpui cargo build --release`).
+
+Módulos do crate (um arquivo cada, sem camadas a mais):
+
+| Módulo | Papel |
+| --- | --- |
+| `main.rs` | CLI, escolha da tela inicial, `--selftest` |
+| `game.rs` | lê e valida `launcher.toml` |
+| `files/` | pasta do jogador, inis, `settings.toml`, `retroachievements.ini` |
+| `ffi.rs` + `build.rs` | o código C do framework compilado junto (seção 4) |
+| `pad.rs` | controle por SDL3 numa thread, vira Actions do GPUI |
+| `disc.rs`, `kit.rs` | série e hash do disco; rodar o kit e ler o progresso |
+| `update.rs` | release, download, assinatura, troca e reabertura |
+| `ra.rs`, `steam.rs`, `saves.rs`, `hacks.rs`, `uninstall.rs` | uma função cada, como hoje |
+| `ui/` | uma view por tela, tema, fontes, texto en/pt |
+
+---
+
+## 3. Como cada jogo configura o launcher
+
+Um arquivo `launcher/launcher.toml` no repositório do jogo. Exemplo do BoF4:
+
+```toml
+[game]
+name = "Wyrmbreath IV"            # nome público, nunca o oficial
+exe = "WyrmbreathIV.exe"
+user_dir = "Wyrmbreath IV"        # Documents\My Games\<user_dir>
+registry_key = "WyrmbreathIV"
+launcher_ini = "bof4_launcher.ini" # mesmo nome de hoje: o jogador não perde nada
+
+[[disc]]
+serial = "SLUS-01324"
+label = { en = "Disc", pt = "Disco" }
+# WA2: dois [[disc]], SCPS-10089 e SCPS-10090, com rótulos Disco 1 / Disco 2
+
+[install]
+kit = "kit/kit_build.py"
+python = "kit/python/python.exe"
+
+[game_language]                   # idioma do texto DENTRO do jogo (não o da interface)
+values = [ { id = "en", label = "English" }, { id = "pt-BR", label = "Português (Brasil)" } ]
+ini = "<seção.chave que o jogo lê>"  # BoF4: a definir junto com a tradução pt-BR
+# WA2/FM2: values = en e ja (texto do disco como é); WA2 grava WA2_TEXT como hoje
+
+[update]
+repo = "maliquem/Wyrmbreath-IV"
+key = "launcher/update-key.pub"
+
+[achievements]
+ra_game_id = 0                    # 11313 no WA2; 0 esconde a tela
+
+[features]
+hacks = true                      # só BoF4; lista em [[hack]]
+pad_capture = true
+
+[art]
+background = "launcher_art/background.png"   # local ou launcher_custom do jogador
+logo = "launcher_art/logo.png"
+
+[manual]
+en = "launcher/manual/manual_en.md"
+pt = "launcher/manual/manual_pt.md"
+
+[theme]                           # papéis, não cores soltas
+background = "#1d131e"
+surface    = "#392342"
+foreground = "#efe8cf"
+muted      = "#d8cfb2"
+primary    = "#d3803b"            # foco, cursor, ação padrão
+border     = "#5a3f63"
+success    = "#3d6a31"
+warning    = "#97560f"
+danger     = "#b0322a"
+font_display = "launcher/fonts/DotGothic16-Regular.ttf"
+font_body    = "launcher/fonts/DotGothic16-Regular.ttf"
+cursor = "triangle"               # forma do cursor de foco do jogo
+
+[support]
+kofi = "https://ko-fi.com/maliquem"
+```
+
+- O tema vira um `Theme` do gpui-kit na partida: as telas só usam
+  `cx.theme()` com papéis (fundo, superfície, texto, primário, borda, estados),
+  nunca hex no código, como pedem as Design Guides.
+- Uma tela ou recurso que o jogo não declara não aparece (sem hacks, sem
+  RetroAchievements, um disco só).
+- O `build.rs` valida o arquivo no build do jogo e recusa com mensagem clara campo
+  faltando, cor ilegível ou contraste de texto abaixo de 4.5:1.
+- Textos da interface ficam em `ui/text.rs` (en e pt), escolhidos pelo idioma do
+  sistema (`sys-locale`), com troca manual nas Configurações gravada na ini.
+- Idioma do jogo (pedido dela, 2026-11-26): é outra opção, separada da interface.
+  Aparece no passo 2 da instalação e em Configurações → Jogo, nos três jogos,
+  com os valores de `[game_language]`. No BoF4 são English e Português (Brasil),
+  com a tradução pt-BR que está sendo terminada; o jogo também troca por dentro,
+  então o launcher só grava a chave que o jogo lê e mostra o valor atual. Na
+  primeira vez, o valor inicial segue o idioma do sistema.
+
+---
+
+## 4. Formato dos arquivos e opções de linha de comando
+
+**Regra: nenhum arquivo do jogador muda de nome, de formato ou de lugar.** Quem
+atualiza abre o launcher novo e encontra tudo como deixou.
+
+- `keybinds.ini` e `config.ini [KeyMap]`: o dono do formato é o framework
+  (`runtime/src/psx_keybinds.c` com a API de rebind para o launcher, `write_ini`
+  L241, `load_ini` L289; `runtime/src/host_keymap.c`, `host_keymap_load` L192,
+  `host_keymap_save` L347). O launcher compila esses arquivos C com o crate `cc`
+  e chama por FFI, como o launcher C++ faz hoje. Um formato, uma fonte. O mesmo
+  vale para a escolha do perfil de GPU (`quality_tier.c`, `quality_probe.c`).
+- `<jogo>_launcher.ini`, `retroachievements.ini`, `disc.cfg`, `userdir.cfg`:
+  reescritos em Rust com um leitor e gravador de ini que guarda chaves
+  desconhecidas, comentários e ordem.
+- `settings.toml`: `toml_edit`, que muda só a chave tocada e mantém o resto.
+- Teste de ouro: arquivos gravados pelo launcher C++ atual (BoF4 e WA2) entram
+  em `launcher/tests/fixtures/`; o launcher novo lê, grava sem mudar nada e o
+  resultado sai igual byte a byte; depois muda uma opção e confere só a linha
+  dela.
+- Linha de comando: as mesmas opções da seção 1, com o mesmo sentido, os mesmos
+  códigos de saída e a mesma saída dos `--selftest`, para que os scripts de teste
+  dos jogos rodem sem mudança. As variáveis `BOF4_TEST_*` ganham nomes neutros
+  (`PSX_LAUNCHER_TEST_*`) e os nomes antigos seguem aceitos.
+- `--shot out.png` tira a foto da janela sem mostrá-la (o equivalente do
+  `--hidden-window`); `--keys` entra como Actions do GPUI, o mesmo caminho do
+  teclado e do controle; `--state N` abre a tela N.
+
+---
+
+## 5. Protótipo no Windows, antes de portar
+
+Pasta `launcher/` com o mínimo para provar o que pode derrubar o plano. Só
+depois dele passar começa o porte.
+
+O protótipo tem: a janela de 1280×800 na escala do monitor; a tela inicial no
+tema lido do `launcher.toml`, trocando entre os três jogos só pela config; o
+menu andado por teclado, mouse e controle; os três exes (um por jogo) montados
+pela mesma base, cada um só com o `launcher.toml` do seu jogo; uma tela de Configurações com linhas
+que mudam no lugar; textos en/pt pelo idioma do sistema; `--shot` e `--state`.
+
+Passa quando:
+
+1. Compila pela fila com MSVC, com `psx_keybinds.c` e `host_keymap.c` no build
+   (o framework hoje compila com MinGW; ver
+   [`C11_SOURCE_COMPATIBILITY.md`](C11_SOURCE_COMPATIBILITY.md)) e lê e grava um
+   `keybinds.ini` de verdade igual ao do launcher C++.
+2. O controle anda pelo menu com o foco visível. O GPUI não lê controle: o SDL3
+   (já usado pelo framework) roda só o subsistema de gamepad numa thread e manda
+   Actions para a janela. Os nomes de botão e GUIDs têm de ser os mesmos que o
+   jogo grava, por isso SDL3 e não `gilrs`.
+3. As fontes pixel saem nítidas em tamanho inteiro e a arte escala sem borrar
+   (vizinho mais próximo).
+4. `--shot` grava o PNG com a janela escondida.
+5. Números medidos, sozinho na fila: tamanho do exe, tempo até a primeira tela,
+   CPU parada (o GPUI só redesenha quando algo muda), memória. Referência: o
+   launcher C++ atual na mesma máquina.
+
+Se o item 2 ou o 4 não fechar, para e volta para ela antes de seguir.
+
+---
+
+## 6. Ordem do porte
+
+Cada etapa termina com o teste dela passando e as telas conferidas por foto
+(subagente) nos três temas.
+
+1. **Núcleo sem tela:** `launcher.toml`, arquivos do jogador, FFI, CLI,
+   `--selftest` (disc, files, userdata, controls, restamp) e os testes de ouro
+   da seção 4.
+2. **Início e Instalar:** Jogar com `--no-launcher`, detecção do disco (um ou
+   dois), passo de idioma do jogo (os três), kit escondido com progresso, desinstalar.
+3. **Configurações e Teclas:** linhas fixas com valor mudando no lugar, captura
+   do controle.
+4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma
+   mensagem assinada e mesma chave, reabre com `--updated`; teste com
+   `--update-api` num servidor local (selftest update).
+5. **Manual:** markdown en/pt (componente de markdown do gpui-kit, ou
+   `pulldown-cmark` se ele não servir).
+6. **O resto:** Conquistas e conta (RetroAchievements), Saves e backup, Steam e
+   SteamGridDB, Hacks (BoF4).
+7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
+   O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
+   teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem
+   imagens) atualizados no mesmo commit da troca.
+
+---
+
+## 7. O que fica de fora
+
+- O menu dentro do jogo e o launcher interno do runtime (recomp-ui, ImGui): ficam
+  como estão. O launcher novo segue abrindo o jogo com `--no-launcher`.
+- Linux e macOS: o GPUI roda neles, mas registro, `shortcuts.vdf` e desinstalador
+  são do Windows. Nada é feito para eles agora; o código de Windows fica em
+  `platform.rs`, para não espalhar.
+- Recursos novos: o porte faz o que os launchers fazem hoje, com a interface
+  nova. Lobby de netplay, loja de mods e afins ficam para depois.
+- Mudar o kit, o formato dos arquivos ou o processo de release.
+- Arte e logos dos jogos no repositório: continuam locais ou vindos do
+  SteamGridDB, escolhidos pelo jogador.
+
+---
+
+## 8. Riscos
+
+- **GPUI no Windows é novo:** o backend existe (DirectX 11), mas é o menos usado.
+  O protótipo existe para achar isso cedo.
+- **Controle:** sem suporte nativo no GPUI; a ponte SDL3 → Actions tem de dar o
+  mesmo foco e o mesmo caminho do teclado em todas as telas.
+- **Update que troca o próprio exe:** o launcher em uso não pode se sobrescrever
+  no Windows. Manter o truque de hoje (renomear e reabrir com `--updated`) e
+  testar antes de soltar.
+- **C do framework no MSVC:** se `psx_keybinds.c` não compilar no `cl`, compila
+  como objeto MinGW e linka, ou o arquivo vira C11 portável no framework (a
+  correção certa).
