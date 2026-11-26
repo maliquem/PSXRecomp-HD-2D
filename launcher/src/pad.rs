@@ -8,6 +8,9 @@ use sdl3_sys::events::*;
 use sdl3_sys::gamepad::*;
 use sdl3_sys::hints::{SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_SetHint};
 use sdl3_sys::init::{SDL_INIT_GAMEPAD, SDL_Init};
+use sdl3_sys::joystick::SDL_JoystickID;
+use std::ffi::CStr;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +25,50 @@ pub enum Nav {
     TabNext,
 }
 
+/// One gamepad input: the navigation it means, and for a face button or Back
+/// its input.ini name ("a" "b" "x" "y", "back"), for the Controls window's
+/// button capture.
+pub type PadInput = (Option<Nav>, Option<&'static str>);
+
+/// The controllers open now and their names, kept by the pad thread.
+static OPEN: Mutex<Vec<(SDL_JoystickID, String)>> = Mutex::new(Vec::new());
+
+fn open() -> MutexGuard<'static, Vec<(SDL_JoystickID, String)>> {
+    OPEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn connected() -> bool {
+    !open().is_empty()
+}
+
+/// The last controller plugged in, "name (PlayStation / Xbox / Nintendo)".
+pub fn name() -> Option<String> {
+    open().last().map(|p| p.1.clone())
+}
+
+/// As the old launchers named it: SDL's name, and the family of its pictures.
+fn describe(pad: *mut SDL_Gamepad) -> String {
+    // SAFETY: pad is open; SDL keeps the name until it closes.
+    let name = unsafe { SDL_GetGamepadName(pad) };
+    let name = if name.is_null() { String::new() } else { unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned() };
+    let kind = unsafe { SDL_GetGamepadType(pad) };
+    let family = if [SDL_GAMEPAD_TYPE_PS3, SDL_GAMEPAD_TYPE_PS4, SDL_GAMEPAD_TYPE_PS5].contains(&kind) {
+        "PlayStation"
+    } else if [
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT,
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT,
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR,
+    ]
+    .contains(&kind)
+    {
+        "Nintendo"
+    } else {
+        "Xbox"
+    };
+    format!("{} ({family})", if name.is_empty() { "Controller" } else { &name })
+}
+
 const REPEAT_DELAY: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(110);
 /// Stick deflection that counts as a d-pad press (about 50%), with hysteresis.
@@ -30,7 +77,7 @@ const STICK_OFF: i16 = 9000;
 
 /// Starts the SDL gamepad thread. If SDL cannot start, the channel just stays
 /// silent and the launcher works with keyboard and mouse.
-pub fn start() -> UnboundedReceiver<Nav> {
+pub fn start() -> UnboundedReceiver<PadInput> {
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("gamepad".into())
@@ -53,11 +100,22 @@ fn button_input(button: i32) -> Option<Nav> {
     })
 }
 
+fn button_name(button: i32) -> Option<&'static str> {
+    Some(match SDL_GamepadButton(button) {
+        SDL_GAMEPAD_BUTTON_SOUTH => "a",
+        SDL_GAMEPAD_BUTTON_EAST => "b",
+        SDL_GAMEPAD_BUTTON_WEST => "x",
+        SDL_GAMEPAD_BUTTON_NORTH => "y",
+        SDL_GAMEPAD_BUTTON_BACK => "back",
+        _ => return None,
+    })
+}
+
 fn is_direction(input: Nav) -> bool {
     matches!(input, Nav::Up | Nav::Down | Nav::Left | Nav::Right)
 }
 
-fn run(tx: UnboundedSender<Nav>) {
+fn run(tx: UnboundedSender<PadInput>) {
     // SAFETY: SDL is initialized, pumped and used only on this thread.
     unsafe {
         // The launcher window is not an SDL window, so SDL must not drop
@@ -86,7 +144,7 @@ fn run(tx: UnboundedSender<Nav>) {
         // sending small axis changes must not hold back the repeat.
         if let Some((input, at)) = held {
             if Instant::now() >= at {
-                if tx.unbounded_send(input).is_err() {
+                if tx.unbounded_send((Some(input), None)).is_err() {
                     return;
                 }
                 held = Some((input, Instant::now() + REPEAT_EVERY));
@@ -96,36 +154,40 @@ fn run(tx: UnboundedSender<Nav>) {
 }
 
 /// Turns one SDL event into navigation; false once the UI side is gone.
-fn handle(event: SDL_Event, tx: &UnboundedSender<Nav>, held: &mut Option<(Nav, Instant)>, stick: &mut Option<Nav>) -> bool {
+fn handle(event: SDL_Event, tx: &UnboundedSender<PadInput>, held: &mut Option<(Nav, Instant)>, stick: &mut Option<Nav>) -> bool {
     // SAFETY: the union member read matches the event type checked.
     let kind = SDL_EventType(unsafe { event.r#type });
-    let send = |input: Nav, held: &mut Option<(Nav, Instant)>| {
-        if is_direction(input) {
+    let send = |input: Option<Nav>, button: Option<&'static str>, held: &mut Option<(Nav, Instant)>| {
+        if let Some(input) = input.filter(|&i| is_direction(i)) {
             *held = Some((input, Instant::now() + REPEAT_DELAY));
         }
-        tx.unbounded_send(input).is_ok()
+        tx.unbounded_send((input, button)).is_ok()
     };
     match kind {
         SDL_EVENT_GAMEPAD_ADDED => {
             // SAFETY: gdevice is the member for device events.
-            unsafe { SDL_OpenGamepad(event.gdevice.which) };
-            true
+            let id = unsafe { event.gdevice.which };
+            let pad = unsafe { SDL_OpenGamepad(id) };
+            if !pad.is_null() {
+                open().push((id, describe(pad)));
+            }
+            send(None, None, held) // the window shows the controller in use
         }
         SDL_EVENT_GAMEPAD_REMOVED => {
             // SAFETY: as above; a null gamepad (never opened) is skipped.
-            unsafe {
-                let pad = SDL_GetGamepadFromID(event.gdevice.which);
-                if !pad.is_null() {
-                    SDL_CloseGamepad(pad);
-                }
+            let id = unsafe { event.gdevice.which };
+            let pad = unsafe { SDL_GetGamepadFromID(id) };
+            if !pad.is_null() {
+                unsafe { SDL_CloseGamepad(pad) };
+                open().retain(|p| p.0 != id);
             }
-            true
+            send(None, None, held)
         }
         SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
             let button = unsafe { event.gbutton.button } as i32;
-            match button_input(button) {
-                Some(input) => send(input, held),
-                None => true,
+            match (button_input(button), button_name(button)) {
+                (None, None) => true,
+                (input, name) => send(input, name, held),
             }
         }
         SDL_EVENT_GAMEPAD_BUTTON_UP => {
@@ -157,7 +219,7 @@ fn handle(event: SDL_Event, tx: &UnboundedSender<Nav>, held: &mut Option<(Nav, I
                     if now != *stick && (now.is_some() || on_this_axis) {
                         *stick = now;
                         match now {
-                            Some(input) => send(input, held),
+                            Some(input) => send(Some(input), None, held),
                             None => {
                                 *held = None;
                                 true

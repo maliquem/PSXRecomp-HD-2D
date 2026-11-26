@@ -175,14 +175,6 @@ int lc_key_mods(int tab, int r) {
     const Row *w = row(tab, r);
     return w && w->kind == R_KEY_HOST;
 }
-int lc_key_conflict(int tab, int r) {
-    int m1, m2;
-    const int k1 = is_key(row(tab, r)) ? lc_key_get(tab, r, &m1) : 0;
-    if (k1 <= 0) return -1;
-    for (int i = 0; i < lc_row_count(tab); i++)
-        if (i != r && is_key(row(tab, i)) && lc_key_get(tab, i, &m2) == k1 && m1 == m2) return i;
-    return -1;
-}
 int lc_key_takes(int tab, int r, int other) {
     const Row *a = row(tab, r), *b = row(tab, other);
     return a && b && a->kind == R_KEY_PSX && b->kind == R_KEY_PSX;
@@ -272,6 +264,9 @@ int lc_save(void) {
 }
 
 void lc_faces_from_sources(const char *const src[4]) { fm2_faces_from_sources(src, s_fn); }
+int lc_face_press(int tab, int r, const char *button) { (void)tab; (void)r; (void)button; return 0; }   /* no pad capture */
+const char *lc_tab_note(int tab) { (void)tab; return NULL; }
+
 const char *lc_face_place(int f) {
     for (int p = 0; p < FM2_PH_COUNT; p++)
         if (s_fn[p] == f) return fm2_ph_sdl[p];

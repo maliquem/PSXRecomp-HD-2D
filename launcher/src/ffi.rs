@@ -9,7 +9,7 @@ use std::path::Path;
 
 unsafe extern "C" {
     fn psx_keybinds_init(exe_path: *const c_char);
-    fn psx_keybinds_save();
+    fn psx_keybinds_save() -> c_int;
     fn psx_keybinds_button_count() -> c_int;
     fn psx_keybinds_button_name(button: c_int) -> *const c_char;
     fn psx_keybinds_get_button(player: c_int, button: c_int) -> c_int;
@@ -69,9 +69,10 @@ pub fn keybinds_load_or_create(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn keybinds_save() {
+pub fn keybinds_save() -> Result<()> {
     // SAFETY: no arguments; runs after keybinds_load on the same thread.
-    unsafe { psx_keybinds_save() };
+    ensure!(unsafe { psx_keybinds_save() } != 0, "could not write keybinds.ini");
+    Ok(())
 }
 
 pub fn keymap_load(config_ini: &Path) -> Result<()> {
@@ -100,7 +101,7 @@ pub fn selftest_controls(dir: &Path) -> Result<()> {
         let ini = work.join("keybinds.ini");
         std::fs::write(&ini, &original)?;
         keybinds_load(&work)?;
-        keybinds_save();
+        keybinds_save()?;
         let resaved = std::fs::read(&ini)?;
         if resaved != original {
             bail!("keybinds.ini changed on load+save:\n--- before\n{}\n--- after\n{}",
@@ -120,7 +121,7 @@ pub fn selftest_controls(dir: &Path) -> Result<()> {
             psx_keybinds_set_button(1, 0, new);
             name
         };
-        keybinds_save();
+        keybinds_save()?;
         let changed = std::fs::read_to_string(&ini)?;
         let before = String::from_utf8_lossy(&original);
         let diff: Vec<_> = before.lines().zip(changed.lines()).filter(|(a, b)| a != b).collect();

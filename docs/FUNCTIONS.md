@@ -278,14 +278,14 @@ Loads and validates the BIOS, game, options and user settings TOML files, and wr
 
 Declarations and inline helpers for config loading: pad binding limits and the video filter and edge mode names.
 
-- `pad_bind_value_ok` (L60) — True when a pad binding value is within the allowed range, from zero up to the maximum.
-- `video_fmv_filter_name` (L73) — Canonical settings.toml / game.toml spelling for each value, and its parse.
-- `video_fmv_filter_parse` (L81) — Parses an FMV filter name such as nearest, bilinear, sharp or bicubic into its numeric value; false for unknown names.
-- `video_texture_filter_name` (L92) — [video] texture_filtering names, the values of PSX_TEXTURE_FILTER_* (runtime/include/video_texture_filter.h), and the edge modes (PSX_TEXTURE_EDGE_*: texture_edges and the class ones).
-- `video_texture_filter_parse` (L97) — Parses a texture filter name, including the accepted aliases, into its numeric value; false for unknown names.
-- `video_texture_edge_name` (L105) — Returns the settings name of a texture edge mode: ps1, clean or soft.
-- `video_texture_edge_parse` (L108) — Parses a texture edge mode name into its numeric value; false for unknown names.
-- `ws_cull_clip_edge_width` (L1711) — Effective clip_edge_width: explicit value, else screen_w_imms[0], else 320.
+- `pad_bind_value_ok` (L62) — True when a pad binding value is within the allowed range, from zero up to the maximum.
+- `video_fmv_filter_name` (L75) — Canonical settings.toml / game.toml spelling for each value, and its parse.
+- `video_fmv_filter_parse` (L83) — Parses an FMV filter name such as nearest, bilinear, sharp or bicubic into its numeric value; false for unknown names.
+- `video_texture_filter_name` (L94) — [video] texture_filtering names, the values of PSX_TEXTURE_FILTER_* (runtime/include/video_texture_filter.h), and the edge modes (PSX_TEXTURE_EDGE_*: texture_edges and the class ones).
+- `video_texture_filter_parse` (L99) — Parses a texture filter name, including the accepted aliases, into its numeric value; false for unknown names.
+- `video_texture_edge_name` (L107) — Returns the settings name of a texture edge mode: ps1, clean or soft.
+- `video_texture_edge_parse` (L110) — Parses a texture edge mode name into its numeric value; false for unknown names.
+- `ws_cull_clip_edge_width` (L1713) — Effective clip_edge_width: explicit value, else screen_w_imms[0], else 320.
 
 ### recompiler/src/control_flow.cpp
 
@@ -5644,30 +5644,31 @@ Reads host GPU load and memory figures from NVML, DXGI and PDH counters on a bac
 
 Host keyboard bindings: loads, stores and matches the [KeyMap] section that maps keys and modifiers to host actions such as fullscreen or turbo.
 
-- `want_default` (L37) — Returns 1 when an action has no binding and was not explicitly unbound, so its built-in default should apply.
-- `ieq` (L41) — Case-insensitive string equality; returns 0 when either string is NULL.
-- `starts_ci` (L52) — Case-insensitive test whether string s starts with prefix pfx.
-- `trim_inplace` (L63) — Removes leading and trailing spaces, tabs and line breaks from a string in place.
-- `clear_all` (L74) — Removes every binding from every host action.
-- `add_bind` (L78) — Adds one key binding (keycode, scancode and modifiers) to an action; ignores invalid actions and zero keycodes.
-- `apply_defaults` (L90) — Adds the built-in key bindings for each action that has no bindings of its own.
-- `parse_one_token` (L127) — Parse one "Ctrl+Alt+PageUp" token into key+mods.
-- `parse_value` (L158) — forward-decl to implement parse_array and parse_table
-- `action_for_key` (L173) — Maps an action name from the config file, such as Fullscreen or Turbo, to its action code.
-- `host_keymap_load` (L192) — Load [KeyMap] from path (NULL => no file, apply defaults only).
-- `canonical_mods` (L246) — A physical key event reports which side's modifier is down (KMOD_LCTRL or KMOD_RCTRL), while a binding means "either Ctrl".
-- `host_keymap_match_event` (L254) — Returns 1 when a key event with its keycode, scancode and modifiers matches a binding of the given action.
-- `host_keymap_match` (L270) — 1 if (keycode, mod) matches a binding for 'action'.
-- `host_keymap_down` (L274) — 1 if any configured bind for 'action' is currently held.
-- `host_keymap_get` (L289) — For a title's controls menu (psx_input_config.h): the first binding of 'action' as a scancode and its Ctrl/Alt/Shift mods (*mods may be NULL); 0 when unbound.
-- `host_keymap_set` (L297) — Bind 'action' to one key (scancode, mods); scancode 0 = unbound.
-- `host_keymap_add` (L311) — One more key for 'action' (a title's defaults: F11 and Alt+Enter); the first stays the one host_keymap_get gives.
-- `host_keymap_reset_defaults` (L323) — Every action back to its built-in default.
-- `action_value` (L335) — "Ctrl+Alt+Name,..." as parse_value reads it; "None" when unbound.
-- `host_keymap_save` (L347) — Write [KeyMap] (every action) into config_ini_path, keeping the file's other sections and lines.
-- `overlay_safe_key_token` (L402) — Rewind overlay FONT8 only draws ASCII 32..90 (space..Z); lowercase is uppercased by the drawer.
-- `append_overlay_safe` (L427) — Copy SDL key name into dst, uppercasing a-z and replacing any byte outside the overlay glyph range with '?'.
-- `host_keymap_label` (L445) — Format the primary bind for 'action' into out (e.g.
+- `want_default` (L44) — Returns 1 when an action has no binding and was not explicitly unbound, so its built-in default should apply.
+- `ieq` (L48) — Case-insensitive string equality; returns 0 when either string is NULL.
+- `starts_ci` (L59) — Case-insensitive test whether string s starts with prefix pfx.
+- `trim_inplace` (L70) — Removes leading and trailing spaces, tabs and line breaks from a string in place.
+- `clear_all` (L81) — Removes every binding from every host action.
+- `add_bind` (L85) — Adds one key binding (keycode, scancode and modifiers) to an action; ignores invalid actions and zero keycodes.
+- `apply_defaults` (L97) — Adds the built-in key bindings for each action that has no bindings of its own.
+- `parse_one_token` (L134) — Parse one "Ctrl+Alt+PageUp" token into key+mods.
+- `parse_value` (L165) — forward-decl to implement parse_array and parse_table
+- `action_for_key` (L180) — Maps an action name from the config file, such as Fullscreen or Turbo, to its action code.
+- `host_keymap_load` (L199) — Load [KeyMap] from path (NULL => no file, apply defaults only).
+- `canonical_mods` (L253) — A physical key event reports which side's modifier is down (KMOD_LCTRL or KMOD_RCTRL), while a binding means "either Ctrl".
+- `host_keymap_match_event` (L261) — Returns 1 when a key event with its keycode, scancode and modifiers matches a binding of the given action.
+- `host_keymap_match` (L277) — 1 if (keycode, mod) matches a binding for 'action'.
+- `host_keymap_down` (L281) — 1 if any configured bind for 'action' is currently held.
+- `host_keymap_get` (L296) — For a title's controls menu (psx_input_config.h): the first binding of 'action' as a scancode and its Ctrl/Alt/Shift mods (*mods may be NULL); 0 when unbound.
+- `host_keymap_set` (L304) — Bind 'action' to one key (scancode, mods); scancode 0 = unbound.
+- `host_keymap_add` (L318) — One more key for 'action' (a title's defaults: F11 and Alt+Enter); the first stays the one host_keymap_get gives.
+- `host_keymap_reset_defaults` (L330) — Every action back to its built-in default.
+- `action_value` (L342) — "Ctrl+Alt+Name,..." as parse_value reads it; "None" when unbound.
+- `replace_file` (L356) — Puts the written, closed tmp in place of path in one step, so a crash or a full disk mid-write leaves the old file whole.
+- `host_keymap_save` (L364) — Write [KeyMap] (every action) into config_ini_path, keeping the file's other sections and lines.
+- `overlay_safe_key_token` (L421) — Rewind overlay FONT8 only draws ASCII 32..90 (space..Z); lowercase is uppercased by the drawer.
+- `append_overlay_safe` (L446) — Copy SDL key name into dst, uppercasing a-z and replacing any byte outside the overlay glyph range with '?'.
+- `host_keymap_label` (L464) — Format the primary bind for 'action' into out (e.g.
 
 ### runtime/src/host_osd.c
 
@@ -6053,423 +6054,425 @@ Entry point and main loop of the recompiled PS1 runtime: starts the host, presen
 - `psx_env_texfilter` (L1581) — PSX_TEXTURE_FILTER and friends: a number or a config name.
 - `video_renderer_settle` (L1628) — Settles the renderer choice: maps renderer 3 (SDL GPU) onto the OpenGL path and sets the SDL GPU flag to match.
 - `video_renderer_saved` (L1641) — The renderer as settings store it (3 = sdl_gpu).
-- `dynres_note_savestate_loaded` (L1700) — A savestate load re-stages VRAM and re-anchors pacing: hold for a while.
-- `video_scale_ceiling` (L1713) — Highest internal resolution scale the active renderer allows: the OpenGL limit or the software limit.
-- `effective_internal_resolution` (L1718) — Session priority: environment override, active mod request, player setting.
-- `apply_internal_resolution` (L1727) — Resolve the Internal resolution preset into g_video_scale.
-- `internal_resolution_for_launcher` (L1737) — The value the launcher row starts on: the preset, or the legacy factor shown as the preset it matches (3 -> 720p) or as its own "Nx" entry.
-- `psx_mod_allow_direct_shortcut` (L1773) — Lets a title use one host shortcut directly; returns 1 when accepted and 0 for an unknown shortcut.
-- `psx_mod_set_rewind_blocked` (L1779) — Refuse local Rewind while the title is in a mode it must not rewind (e.g.
-- `psx_mod_set_savestate_menu_renderer` (L1783) — Sets the function a title uses to draw the save state menu.
-- `psx_mod_set_host_rumble` (L1792) — Title-supplied host rumble for one guest port (0-based): DualShock motor values (small: 0 off / nonzero on, large: 0..255) for a title that computes vibration but cannot send it over SIO to the presen
-- `psx_mod_set_savestate_blocked` (L1807) — Refuse saves and loads while trusted host gameplay state cannot be restored by the guest serializer.
-- `psx_mod_set_savestate_load_blocked` (L1810) — Play restrictions for a title mode such as an achievement hardcore mode (RetroAchievements forbids loading states and debug tools there).
-- `psx_mod_set_fast_forward_blocked` (L1817) — Blocks manual fast-forward while the title asks for it (nonzero), or allows it again (0).
-- `psx_mod_set_idle_loop` (L1823) — extern "C" void psx_idle_skip_set_area_sites(const uint32_t *pcs, int n); /* psx_cycles.c
-- `psx_mod_set_fast_forward_speed` (L1826) — The manual fast-forward's speed for the title (e.g.
-- `psx_mod_fast_forward_speed` (L1831) — Returns the manual fast-forward speed in force for the title.
-- `input_blocked` (L1838) — True while a mod's input block or its release wait is in force.
-- `psx_mod_set_input_block` (L1839) — Every input of the player's ignored while a plugin does something hidden (1 on, 0 off): the game's pads read as released (the plugin's pad transform still runs, and what it writes reaches the game), a
-- `psx_mod_set_hidden_fast_forward` (L1852) — Fast-forward the plugin turns on for a stretch it hides (the title's own screens behind a cover): 2..16 times, -1 unbounded, 0 off.
-- `psx_mod_set_debug_tools_restricted` (L1857) — Restricts the debug server's tools when a title asks, passing the flag on to the debug server.
-- `psx_mod_set_debug_passive_recorders` (L1860) — The debug server's passive recorders (debug_server.h): 1 always, 0 never, 2 from the first debug request on (a title's players pay nothing for them while no tool is attached).
-- `psx_mod_stock_disc_path` (L1867) — Path of the disc the player picked, never a disc-patching mod's private image: identifies the stock title to outside services (e.g.
-- `quality_preset_for` (L1947) — Returns the graphics quality preset for a tier number, or NULL when the tier has no name or no preset.
-- `quality_preset_in_force` (L1954) — True when a valid graphics quality preset is currently applied.
-- `quality_gl_probe` (L1964) — The [video] globals a preset can set, from a parsed runtime block (the same assignments game.toml's [video] gets at startup).
-- `quality_startup` (L1983) — Detect / restore the graphics preset (docs/QUALITY_PRESETS.md) right after game.toml loads, before anything reads gc.runtime: the chosen preset's runtime block replaces it, so every [video] consumer b
-- `quality_save_user_settings` (L2030) — Saves the player's graphics quality choice into the user settings file, keeping the values on disk when the preset was not offered.
-- `quality_apply_video_globals` (L2054) — Copies a runtime configuration's video settings into the global video variables.
-- `psx_presentation_fast_forward` (L2101) — Returns 1 while the presentation runs in turbo (fast-forward), else 0.
-- `psx_turbo_present_counts` (L2111) — Writes how many turbo frames were shown, partly shown and waited on into shown, partial and waits.
-- `turbo_draw_skip_mode` (L2124) — Turbo draw skip (on by default; PSX_TURBO_DRAW_SKIP=0 draws every frame, =force skips three frames in four, turbo or not, to compare the guest): asked by gpu.c at each flip, about the frame 'lead' fli
-- `psx_turbo_skip_next_frame` (L2132) — During turbo, decides whether the next frame skips drawing, given the lead frame count; returns 1 to skip.
-- `pm_guest_period_ms` (L2190) — Returns the guest frame period in milliseconds for the frame pacer.
-- `debug_get_fmv_config` (L2218) — Gives the debug server the FMV settings: auto-skip, table size, movie id, the no-XA-hold flag and the config path.
-- `ensure_sdl_pixel_buf_capacity` (L2243) — Grows the SDL pixel buffer to hold at least the given number of pixels; returns false when memory allocation fails.
-- `title_netplay_aspect_index` (L2258) — Maps a width-to-height ratio to a netplay aspect index: 2 for 21:9, 1 for 16:9, 0 for anything else.
-- `title_netplay_fix_caps_view` (L2262) — Sets the aspect ratio in the netplay match capabilities to the title's fixed aspect, when the title has one.
-- `netplay_commit_mods` (L2276) — Install the netplay session's mod plan without touching the persisted offline selection.
-- `netplay_local_viewport_native_wide` (L2305) — Native-wide per-camera views ([netplay] local_viewport_renderer = "native_wide").
-- `psx_mod_set_widescreen_hud_size` (L2312) — HUD size for the auto-UI widescreen HUD ([widescreen] auto_ui_squash): 0 keeps it at the display height's scale ("original"), 1 makes it proportional (unchanged up to 16:9, shrinking by sqrt((16:9) /
-- `psx_mod_set_fixed_display_aspect` (L2318) — Sets a fixed display aspect ratio for the title (numbers up to 99); returns 1 when accepted, 0 otherwise.
-- `psx_mod_set_adaptive_display_aspect` (L2336) — Sets an adaptive display aspect ratio capped at the given maximum, or uncapped when both maximums are zero.
-- `reset_mod_owned_presentation` (L2393) — Clears everything a title's mod set for presentation: internal resolution, local mouse capture and player keybinding sessions.
-- `session_disc_path` (L2458) — The disc a session mounts: a disc-patching mod's private patched image when the committed plan built one, else the stock disc, which stays untouched (master behaviour).
-- `psx_mod_set_native_vblank_rate` (L2469) — Set the wall-clock cadence of simulated guest VBlanks.
-- `psx_mod_set_frame_interpolation` (L2503) — Enable presentation-only frame interpolation while leaving guest VBlank, game logic, timers, and audio at their stock cadence.
-- `psx_mod_set_frame_interpolation_blend` (L2537) — Usually called from activation.
-- `psx_mod_set_frame_interpolation_source` (L2560) — Chooses whether frame interpolation paces on the VBlank or on the display flip; other values are rejected with a message.
-- `psx_mod_set_auto_skip_fmv` (L2575) — Turns automatic FMV skipping on (1) or off (0); other values are rejected with a message.
-- `psx_mod_set_bezel_artwork` (L2588) — Draw still artwork behind the game image in OpenGL letterbox/pillarbox margins.
-- `psx_mod_set_load_acceleration` (L2600) — Sets how fast a load runs in wall-clock time, with a multiplier and a count of release frames, without changing guest timing.
-- `psx_mod_set_disc_speed` (L2619) — Sets the CD speed divisor for sector delays and the per-frame limit on instant reads.
-- `psx_mod_set_controller_mode_override` (L2643) — Forces one player's controller mode (analog or digital) when the player and mode are valid; otherwise rejects it.
-- `psx_mod_set_controller_presentation_policy` (L2658) — Registers a callback that decides how one player's controller is presented, with an initial mode.
-- `clamp_window_aspect` (L2711) — Opening client size for the game window, from the primary display's usable area (see window_size.h).
-- `aspect_gcd` (L2719) — Greatest common divisor of two ints, used to reduce an aspect ratio; never returns less than 1.
-- `aspect_gcd64` (L2724) — Greatest common divisor of two 64-bit values, taken on their absolute values.
-- `netplay_local_viewport_projection_aspect` (L2731) — Works out the projection aspect ratio for a netplay local viewport from the presented ratio; does nothing when an output is null.
-- `refresh_widescreen_projection` (L2776) — Recomputes the widescreen projection; it is turned off again when the game has not started.
-- `update_adaptive_widescreen` (L2830) — Follow the host window without feeding its absolute pixel size into guest rendering.
-- `configure_core_gl_context_attributes` (L2880) — SDL GL attributes are global inputs to the next context creation.
-- `psx_ws_set_native_wide` (L2917) — Live native-wide vs squash toggle (ws_nw TCP command) for A/B comparison.
-- `psx_ws_get_native_wide` (L2922) — Returns 1 when the native-wide widescreen view is on, else 0.
-- `psx_debug_display_aspect` (L2926) — TCP diagnostics: change the rendered view without moving, resizing, raising or focusing the user's window.
-- `psx_debug_window_size` (L2943) — Resize the game window as a player would (Fit/adaptive widescreen follow the resulting window events).
-- `psx_video_resolution_info` (L2985) — video_info (debug server): the Internal resolution state as main.cpp sees it, plus the game window's size in points and in pixels.
-- `psx_video_config_telemetry` (L3005) — Fills the telemetry struct with the current video configuration, such as the active renderer and its settings.
-- `software_present_with_telemetry` (L3019) — All software swaps, including display-disabled and held frames.
-- `present_shot_request` (L3037) — Asks for the next presented picture to be saved as a PNG at path; returns 0 when headless, with no path, or when no surface can be read back.
-- `psx_video_telemetry_capture` (L3056) — Backend hook: atomically claim a staged shot (returns 1 and fills 'out'), then call present_shot_done(ok) once the PNG is written — or not written.
-- `present_shot_take` (L3061) — Claims a staged screenshot request and copies its path into out; returns 1 when a request was waiting.
-- `present_shot_done` (L3073) — ok = 1 only when a PNG actually landed on disk.
-- `present_shot_seq` (L3079) — Returns the sequence number of the latest screenshot request.
-- `present_shot_ok` (L3080) — Returns 1 when the latest screenshot was written to disk, else 0.
-- `netplay_cpu_auth_gpu` (L3097) — True while netplay owns the GPU path: CPU VRAM is digest/snap authority.
-- `netplay_gl_dual_quality` (L3103) — Dual-raster present quality: GL FBO at settings SSAA, SW@1× for snaps.
-- `ensure_sdl_present_texture` (L3113) — Creates or grows the SDL texture used for software presentation to at least the given width and height; does nothing when it already fits.
-- `ensure_sw_sdl_present` (L3137) — Create SDL_Renderer + streaming texture for software present.
-- `psx_frontend_netplay_force_sw_gpu` (L3192) — Rollback/delay netplay: guest VRAM must be CPU-authoritative.
-- `audio_legacy_mode` (L3341) — Observability + A/B. PSXRECOMP_AUDIO_LEGACY=1 keeps the historical push model (SDL_QueueAudio, no bridge) so the underrun baseline can be measured against the bridge from a single build; default (unse
-- `sdl_drc_callback` (L3358) — SDL audio callback: fills the output stream from the audio ring buffer, or writes silence while the buffer is not ready.
-- `find_upward` (L3368) — Walks up from a start folder until it finds a folder that holds the marker file; returns that folder or an empty path.
-- `exe_dir_from_argv` (L3391) — The directory the running executable lives in — the SINGLE anchor for every runtime file (game.toml, disc, BIOS, settings.toml, caches, memcards, sidecar .cfg).
-- `resolve_existing_runtime_path` (L3424) — Resolves a path given on the command line to an existing runtime file; empty when no such file is found.
-- `sidecar_cfg_path` (L3444) — Path of a sidecar config file: disc.cfg lives in the player's folder, the others next to the exe.
-- `anchor_on_exe_dir` (L3455) — Relative paths in settings.toml and the bios.cfg / disc.cfg sidecars are relative to the game folder.
-- `read_cached_path` (L3461) — Reads a saved path from a sidecar config file; returns an empty path when the file is missing.
-- `user_dir_from_argv` (L3479) — userdir.cfg next to the exe (one line, like disc.cfg; relative = from the exe folder) names the player's folder: settings.toml, config.ini, input.ini, keybinds.ini, disc.cfg and the default memcard_di
-- `psx_user_dir` (L3490) — The player's folder named by userdir.cfg next to the exe (settings, keys, cards); "" when it is the exe folder.
-- `write_cached_path` (L3492) — Writes a path into a sidecar config file, relative to the game folder when it lies inside it.
-- `frontend_unattended` (L3503) — Nobody is at the screen: never block on a modal dialog or a file picker.
-- `launcher_warning` (L3505) — Prints a warning to stderr and, when someone is at the screen, also shows it in a message box.
-- `launcher_info` (L3514) — Prints an info message to stderr and shows it in a message box unless the run is unattended.
-- `pick_runtime_file` (L3523) — Asks the player to pick a file in a dialog; never opens a dialog in headless runs, where it returns false.
-- `expected_serial_for_disc` (L3606) — The serial THIS image is expected to carry: the set's per-disc value when the game declared one, the game's own id otherwise.
-- `uppercase_ascii` (L3613) — Returns a copy of the string with its ASCII letters in upper case.
-- `region_label_from_serial` (L3624) — Region display label for the launcher, derived from the game-id serial prefix (e.g.
-- `read_at` (L3635) — Reads len bytes at a file offset into out; returns false when the seek or the read fails.
-- `validate_disc_image` (L3650) — Checks a disc image against the game ID through the shared disc-identity module; the result says whether it opened and matched.
-- `validate_disc_for_launch` (L3674) — True when the disc image opens and matches the game ID, so it may be launched; otherwise false.
-- `normalize_disc_path_for_launch` (L3694) — Returns the path the disc resolver mounts, so a usable cue keeps its track map.
-- `resolve_persisted_disc_path` (L3699) — Resolves a disc path saved in the settings against the exe folder and normalizes it for launch; empty when the path is empty.
-- `roster_index_for_disc` (L3723) — Which image of a MULTI-DISC set to mount, given the roster this build was made from (game.toml [game] discs), the player's persisted [disc] selected index, and the [disc] path the launcher last wrote.
-- `resolve_selected_disc` (L3733) — Picks the disc to mount from a multi-disc roster and the player's selection; for a single disc it returns the saved path.
-- `bios_backend_for_file` (L3756) — Identity-match a file against a linked backend.
-- `bios_module_supported_here` (L3785) — True when a BIOS module supports the exe folder.
-- `bios_accepted_images` (L3790) — Returns a text list of the BIOS image names accepted by the linked BIOS backends, for messages.
-- `validate_bios_for_launch` (L3813) — Identity-gate a player-chosen BIOS and activate its backend on success.
-- `resolve_bios_for_runtime` (L3868) — Resolve which BIOS image file to load, and activate its backend.
-- `resolve_disc_for_runtime` (L3966) — Works out which disc to mount at startup from the config, the override argument and the game ID; returns the chosen path.
-- `resolve_bios_path` (L4021) — Resolves the BIOS file path from the requested argument, looking in the exe folder; empty when none is found.
-- `retail_bios_file_ok` (L4066) — First-run / setup discovery of a retail BIOS the player already dumped next to the game (docs/BIOS_SELECTION.md).
-- `discover_retail_bios_near` (L4092) — Looks next to the game for a retail BIOS dump under a known file name; returns its path or an empty path.
-- `resolve_match_session_bios_path` (L4126) — Match-only BIOS from lobby 'session_bios'.
-- `default_memcard_dir` (L4170) — Fallback memcard directory used when no game config (or its [runtime] block) specifies one: the executable's directory (authoritative, never cwd — see exe_dir_from_argv), so saves always live next to
-- `apply_netplay_local_viewport_aspect` (L4190) — Applies the netplay local viewport aspect when netplay is on and the viewport mode asks for it.
-- `host_refresh_matches_guest_cadence` (L4225) — Host-only: lockstep already couples peers.
-- `refresh_host_display_cadence` (L4232) — Re-reads the host display refresh rate and updates the frame cadence; the force flags make it log or probe again.
-- `guest_video_standard_hz` (L4308) — Frame rate of the guest's video standard: 50 Hz for PAL, otherwise the NTSC rate from the frame period.
-- `sync_guest_cadence_to_video_standard` (L4312) — Updates the guest frame period when the video standard changes between PAL and NTSC.
-- `host_driver_vsync_unreliable` (L4340) — Reports whether the display driver's vsync cannot be trusted: always 0 on Windows, a platform check elsewhere.
-- `present_vsync_owns_cadence` (L4370) — True when vsync sets the frame cadence: vsync is on and not turned off by netplay or by the driver check.
-- `psx_present_vsync_owns_cadence` (L4386) — C accessor for the renderers (frame_pacing.h).
-- `present_effective_swap_interval` (L4390) — The swap interval to present with: 0 when netplay forces vsync off, otherwise a value from the vsync and interpolation settings.
-- `present_should_wall_pace` (L4402) — True when the outer frame pacer should wait; it stays off when frame interpolation already splits the frame interval.
-- `apply_present_cadence` (L4427) — Applies the present swap interval to the GL context or the SDL window.
-- `psx_video_set_vsync` (L4442) — Live display controls for trusted title plugins (an in-game options page).
-- `psx_video_set_smooth_motion` (L4453) — Smooth motion from a mod's menu, live: frame generation needs the render thread, which otherwise starts only at the first VBlank of a session; asked here, it starts at the next VBlank (render_thread_v
-- `psx_video_hold_smooth_motion` (L4469) — Smooth motion for a while, nothing saved: a title whose own 60 fps falls back to 30 in some scenes holds it on there, so the picture keeps 60.
-- `psx_video_get_vsync` (L4481) — Returns 1 when vsync is on, else 0.
-- `psx_video_set_window_size` (L4482) — Resizes the game window to w by h when it is windowed and at least 320 by 240; otherwise does nothing.
-- `psx_video_get_window_size` (L4488) — Writes the game window's width and height into w and h; zero when there is no window.
-- `psx_video_set_fps_overlay` (L4494) — Turns the frame-rate overlay on or off, toggling telemetry only when its state changes.
-- `psx_video_get_fps_overlay` (L4497) — Returns 1 when the frame-rate overlay is on, else 0.
-- `log_present_cadence` (L4499) — Logs which of vsync or the frame pacer owns the present cadence, for diagnostics.
-- `netplay_host_present_uncap` (L4538) — Turns vsync off for the netplay host's presentation and reapplies the cadence.
-- `netplay_host_present_restore` (L4543) — Restores vsync for the netplay host's presentation after the uncap, when it had been turned off.
-- `netplay_soft_exit` (L4553) — Ends a netplay session after a disconnect and tells the player why: a boot-digest mismatch or the other player leaving.
-- `netplay_hostport_addr` (L4581) — "address:port" as the netplay library reads it: the port follows the last colon and must be a number up to 65535, an empty address means every address of this computer, and a name is looked up (IPv4).
-- `netplay_bind_probe` (L4630) — Why a LAN netplay start failed.
-- `netplay_start_failure` (L4703) — A netplay start failed: print what failed and return the sentence for the player.
-- `shutdown_runtime` (L4731) — Shuts the runtime down in order, starting with the local mouse, then the background workers and devices.
-- `teardown_game_session_keep_lobby` (L4758) — Tear down the game window/GL/audio after a lobby soft-return.
-- `sdl_audio_gain_ramp` (L4811) — Linear gain ramp g0 -> g1 across a block of interleaved stereo frames.
-- `turbo_audio_mode` (L4831) — Turbo audio mode from PSX_TURBO_AUDIO: 0 drops the excess audio, 1 compresses it in time, 2 uses the music classifier; read once.
-- `psx_mod_set_turbo_audio` (L4839) — The manual fast-forward's sound: 0 as it was (the audio bridge drops the excess in blocks: a click at every seam), 1 compressed in time (audio_turbo.h: the pitch kept, no seams, at any speed), 2 that
-- `psx_mod_set_music_voice_classifier` (L4842) — Mode 2's classifier: the title's music voices right now (bit v = SPU voice v), called at each key-on in the guest's own SPU access (read RAM only).
-- `psx_mod_music_changed` (L4845) — Tells the audio module that the title's music has changed.
-- `sdl_audio_pump` (L4847) — Advances the SPU by the guest's cycles and queues its samples for the audio device; discard_output drops them instead.
-- `psx_audio_out_stats` (L5028) — Audio gating across turbo-loads transitions.
-- `runtime_perf_parse_window` (L5108) — Parses a start and end frame window from text for the runtime perf diagnostic; returns false when the text is not valid.
-- `runtime_perf_init` (L5123) — Reads PSX_RUNTIME_PERF_DIAG once to decide whether the runtime perf diagnostic is on.
-- `runtime_perf_snapshot` (L5166) — Captures the current counter, frame number and the other timing counters into one snapshot.
-- `runtime_perf_ticks_ms` (L5193) — Converts performance counter ticks to milliseconds.
-- `runtime_perf_bench_tick` (L5197) — Advances the benchmark window of the runtime perf diagnostic: starts it at the configured frame and reports when it ends.
-- `runtime_perf_frame_begin` (L5243) — Start of a frame for the runtime perf diagnostic: initializes it and records the frame start time when it is enabled.
-- `runtime_perf_frame_end` (L5255) — End of a frame for the runtime perf diagnostic: records when the frame exited.
-- `runtime_perf_section_begin` (L5265) — Returns the counter at the start of a timed section, or 0 when the diagnostic is off.
-- `runtime_perf_section_end` (L5269) — Adds the time since start to a section's total; does nothing when start is 0.
-- `frame_report_tick` (L5289) — Frame-rate readout available in EVERY product, release included.
-- `runtime_perf_diag_tick` (L5345) — Each tick, prints the runtime perf line with frame timing and the audio underrun and overflow counts.
-- `spu_output_suppressed` (L5459) — spu.c output gate: samples rendered during rollback resimulation (already heard once) and during the FMV-skip mute advance the SPU but are not queued for the host.
-- `sdl_audio_pump_midframe` (L5465) — Invoked from the guest-derived VBlank edge (interrupts.c).
-- `sdl_audio_update` (L5486) — Each audio pass: tags the audio events with the frame counter and runs the audio path, honoring the hard-mute and turbo sink settings.
-- `controller_map_for` (L5642) — Returns the button map for a player: the map saved for that controller's GUID when there is one, else the shared default map.
-- `trim_copy` (L5650) — Returns a copy of the string without its leading and trailing white space.
-- `resolve_overlay_capture_path` (L5662) — Resolve the durable additive overlay-capture store.
-- `lower_copy` (L5733) — Returns a lower-case copy of the string.
-- `parse_bool_value` (L5739) — Reads a true or false word (1, yes, on, true and their opposites); returns the fallback for anything else.
-- `parse_controller_source` (L5746) — Parses one controller source name from input.ini into a source; none, disabled or empty gives no source.
-- `parse_source_list` (L5847) — Splits a comma-separated list of controller source names into a list of sources.
-- `apply_sources_to_map` (L5860) — Sets the sources of one named PSX input in a controller map from its source list text.
-- `set_default_controller_mapping_into` (L5870) — Fills a controller map with the default mapping, keeping the D-pad and sticks separate.
-- `set_default_controller_mapping` (L5900) — Resets the shared controller map to the defaults and clears the per-controller maps.
-- `default_input_ini_text` (L5905) — Returns the text of a default input.ini file: comments and the default mapping lines.
-- `load_input_config` (L5948) — Loads the controller mapping from input.ini in the player's folder, starting from the default mapping.
-- `controller_source_name` (L6036) — ---- psx_input_config.h: the controller map for a title's controls menu ----
-- `controller_sources_text` (L6050) — Writes a list of controller sources as the comma-separated text used in input.ini.
-- `controller_map_entry` (L6060) — Finds the map entry for an input.ini name; returns NULL when there is none.
-- `psx_input_map_get` (L6066) — The sources of one PSX input of the controller map as input.ini writes them ("a", "leftshoulder,rightx-", "" = none).
-- `psx_input_map_set` (L6073) — Replace them, in the global map and every per-controller one.
-- `psx_input_map_save` (L6085) — input.ini rewritten line by line: a mapping key's value replaced by the current map, missing [mapping] keys added at the end of that section, every other line (comments, [controller], unknown keys) ke
-- `player_ffb_backend` (L6157) — Returns the force-feedback backend of one player's haptic device.
-- `jogcon_ffb_neutral_all` (L6162) — Pause / disconnect / session end: the wheel goes neutral now.
-- `psx_jogcon_ffb_set_player_enabled` (L6173) — The player's EXPERIMENTAL wheel force-feedback setting, live: takes effect on the next VBlank; turning it off makes every wheel neutral now.
-- `psx_jogcon_ffb_player_enabled` (L6181) — Returns 1 when the experimental wheel force feedback is on, else 0.
-- `close_player_haptic` (L6183) — Sets one player's wheel to neutral and closes its force-feedback device.
-- `close_player` (L6190) — Closes one player's controller and its haptic device, and stops its rumble.
-- `close_controller` (L6206) — Closes the controller of every player slot.
-- `device_claimed_by_other` (L6211) — True when another player slot already uses the same controller device.
-- `open_player` (L6223) — Open the SDL controller whose GUID matches p.guid.
-- `update_jogcon_ffb` (L6308) — Forward the emulated DualShock's two motors to the SDL controller assigned to the same PSX port.
-- `update_controller_rumble` (L6337) — Each frame, sends the rumble strength to each player's controller; PSX_RUMBLE_TRACE turns on a trace.
-- `pad_mode_boot_analog` (L6395) — The pad type a mode reports before any input has been sampled (boot / hotplug).
-- `pad_type_boot` (L6399) — The pad type shown at boot for a player: a JogCon wheel, a DualShock when analog, else a digital pad.
-- `pad_type_boot_for_slot` (L6406) — Boot/hotplug type for slot s: a registered title pad transform names the type it presents before its first frame; otherwise the device/mode type.
-- `effective_player_mode` (L6414) — Keyboard mappings can drive both DualShock sticks.
-- `effective_player_mode_for_sio` (L6420) — Pad mode for the SIO seat this sample will drive.
-- `assert_sio_pad_profile` (L6430) — Assert one slot's real SIO profile (connection, config capability) from its device/mode/policy and return the pad mode to present at boot.
-- `refresh_player_devices` (L6453) — Open/close SDL handles so they match g_players, and (re)assert each slot's PSX connection + pad type.
-- `set_player_device` (L6485) — Parse a [controller] device string into a player slot: "none" -> no pad; "keyboard" -> keyboard map; otherwise an SDL GUID.
-- `controller_source_pressed_h` (L6509) — Stick→button (Digital D-Pad fold): per-axis deadzone.
-- `pad_from_keyboard` (L6535) — Keyboard -> PSX button word for 'player' (1 or 2), via the configurable keybinds.ini map (psx_keybinds).
-- `source_is_stick_axis` (L6553) — A left/right ANALOG-STICK axis source (LEFTX/LEFTY/RIGHTX/RIGHTY), as opposed to a trigger axis (L2/R2) or a button.
-- `controller_pad_buttons` (L6565) — Build the active-low PSX button word from a controller's input.ini map.
-- `axes_to_pad_pair` (L6612) — Radial deadzone: process a stick's X and Y together so the dead region is a small CIRCLE, not a per-axis square.
-- `pad_buttons_for` (L6621) — Buttons for a player's selected device (0xFFFF = none pressed).
-- `pad_sticks_for` (L6648) — Analog stick bytes (lx,ly,rx,ry) for a player; centred if no live source.
-- `controller_stick_active` (L6726) — Controller-policy facts exposed to trusted game-owned plugins.
-- `controller_mapped_dpad_active` (L6735) — True when the controller's mapped D-pad or stick is pressed beyond the deadzone.
-- `p1_valve_pad_input_held` (L6774) — True while any button of the given pad is down or a stick or trigger is past its threshold.
-- `steam_desktop_echo_guard` (L6786) — True while P1 is a physical Valve pad with input held or just released: keyboard and mouse input is then Steam's desktop-layout echo and is dropped.
-- `steam_desktop_echo_event` (L6802) — Event-level half of the guard: key and mouse-button presses that Steam synthesizes never reach the in-game menu (Escape) or the overlay.
-- `pad_sources_for` (L6807) — Works out which inputs drive one player's pad: the controller device and the keyboard bindings.
-- `controller_policy_stick_active` (L6834) — True when the controller policy sees the player's analog stick as active.
-- `controller_policy_dpad_active` (L6851) — True when the controller policy sees the player's D-pad as active.
-- `controller_policy_resolve_mode` (L6880) — Picks the pad mode a mod controller policy presents for a player, from the configured mode and the live input.
-- `controller_policy_resolve_override_mode` (L6917) — Picks the pad mode for a player under a mod override, from the buttons and the live stick and D-pad state.
-- `dev_any_input_enabled` (L6972) — Sample each player's live device state into the matching SIO pad slot.
-- `dev_all_controllers_buttons` (L6989) — Merge (active-low AND) the button words of every connected game controller.
-- `dev_any_controller_sticks` (L7014) — Fold the first live (non-neutral) left/right stick from ANY connected controller into st[] (lx,ly,rx,ry).
-- `savestate_input_guard_arm` (L7034) — Starts the save state input guard: resets the local mouse and blocks input for a short time after a save or load.
-- `any_controller_button_down` (L7041) — True when any connected game controller has a button pressed.
-- `savestate_resume_inputs_held` (L7057) — True when a key or controller button used to confirm the save state menu is still held.
-- `input_block_service` (L7072) — Once per frame, before shortcuts and pads are read: a block that ended lasts until no key or button is held.
-- `memcard_write_note` (L7080) — While the card's write to disk keeps failing, a note every 20 s.
-- `savestate_input_guard_active` (L7089) — True while the save state input guard blocks input after a save or load.
-- `restore_input_override_profile` (L7119) — Ends a debug input override for one slot and restores that slot's normal pad type and connection.
-- `apply_input_override_to_sio` (L7125) — Applies a debug input override word to the SIO pad when debug overrides are set.
-- `psx_mod_read_local_pad_sticks` (L7201) — Local host sticks for presentation-only mods (mod_plugins.h).
-- `host_pad_layer` (L7251) — Capture one SIO slot's PHYSICAL host pad into a netplay/local blob.
-- `host_layer_sdl_held` (L7280) — Converts a PSX button word into the SDL buttons it stands for, for the host layer.
-- `host_layer_release_claimed` (L7287) — Adds back the PSX bits of host buttons that a shortcut has claimed, so claimed buttons read as released.
-- `capture_host_layer_pad` (L7296) — Stage 1 for P1 while the host layer is armed: buttons less any claimed shortcut button; DualShock with the layer's sticks unless P1 is digital (host_view, the transform's host pad: the sticks in eithe
-- `capture_pad_slot_view` (L7319) — host_view: the port's host pad before presentation, for a title pad transform (PadExtHooks.host_pad): real sticks and buttons without the digital stick->D-pad fold, whatever the configured mode; type
-- `capture_pad_slot` (L7435) — Captures one port's pad into a netplay pad blob; the guarded flag is passed through to the view capture.
-- `capture_pad_slot_exclusive` (L7443) — Netplay-only capture: assigned PlayerInput for this slot only.
-- `apply_pad_slot_to_sio` (L7497) — Writes a captured netplay pad into its SIO port and records it for the self-check.
-- `netplay_sdl_start_held` (L7505) — Raw SDL Start face-button (ignores remaps) — pad-trace only.
-- `capture_local_human_pad` (L7521) — Local human pad for delay-sync: sample the host PlayerInput selected for this peer (see --net-input-player / auto), then recomp-net maps that blob onto local_slot (lobby seat → sim P1/P2/…).
-- `capture_override_pad` (L7591) — Build a netplay pad blob from a debug-server override without writing SIO.
-- `netplay_timing_on` (L7656) — True when PSX_NETPLAY_TIMING turns netplay timing diagnostics on; read once.
-- `netplay_note_present` (L7667) — During netplay, records the time since the previous present, for the present gap statistics.
-- `netplay_local_viewport_slot` (L7681) — The seat whose local viewport is shown in netplay, or -1 when the local viewport is off or the frame is not split.
-- `crop_present_to_netplay_local_viewport` (L7690) — Crops a presented frame in place to the netplay local viewport of this player's seat.
-- `netplay_game_local_view` (L7714) — Title-requested local view (psx_netplay_present_local_view): a seat rectangle of the display this peer presents alone, at 4:3.
-- `crop_present_to_game_local_view` (L7723) — Crop a staged ARGB frame (pitch src_w) to the scaled local-view rectangle in place; the result has pitch w * scale.
-- `netplay_present_gap_stats` (L7734) — Reports the 95th percentile and the largest gap between recent netplay presents.
-- `netplay_transform_local_pad` (L7761) — Netplay input transform ([[plugin]] netplay = "input"): this player's own title pad transform runs on its local pad before staging, so the transformed pad (buttons, sticks, presented type, NeGcon I/II
-- `netplay_admit_stall_ms` (L7813) — Admit-stall watchdog budget: PSX_NET_ADMIT_STALL_MS (default 20 s, at least 2 s).
-- `netplay_barrier_admit` (L7823) — Waits at the netplay admit barrier before the first frame; a queued quit event is drained first so it cannot end the session at once.
-- `pad_ext_guard_active` (L8102) — Main-thread implementation of the PadExtHooks seams (see pad_external_input.h for the resolution order and precedence rule).
-- `pad_ext_capture_local` (L8103) — Hook adapter: captures a port's local pad into a netplay pad blob.
-- `pad_ext_source_sample` (L8106) — Hook adapter: samples the mod controller source of a port.
-- `pad_ext_source_release` (L8109) — Hook adapter: when a source is detached, delivers one neutral frame for the port and returns it to its real SIO state.
-- `pad_ext_source_resolve` (L8120) — Hook adapter: builds the pad frame for a port from its mod source, keeping the latch bytes when the serial connection is gone.
-- `pad_ext_mouse_reset` (L8168) — Hook adapter: resets the local mouse policy.
-- `pad_ext_host_extras` (L8171) — Host extras of port s for the title transform: the assigned gamepad and its analog triggers (SDL 0..32767 -> 0..255, unthresholded).
-- `pad_ext_host_pad` (L8200) — (1) Host pad of port s before presentation, for the transform frame.
-- `pad_ext_pad_transform` (L8208) — Hook adapter: runs a mod's pad transform on one port's frame.
-- `pad_ext_mouse_fold` (L8213) — Hook adapter: folds the local mouse state into one port's pad.
-- `pad_ext_main_hooks` (L8217) — Builds the table of pad hook functions that the pad external input module calls.
-- `apply_input_override_port2` (L8235) — TCP port-2 injection (set_input/press "port":2): a digital pad plugged into port 2 for as long as a test drives it, so headless runs can reach and play two-player modes.
-- `controller_port_swap_available` (L8272) — Not in netplay (every peer keeps the plain layout), not with a multitap, not under the self-check input lock and not while a mod controller source owns port 1 or 2.
-- `controller_port_swap_sync` (L8278) — applies the port-1/2 swap to the SIO only while nothing else owns the ports
-- `sample_pad_into_sio` (L8282) — Samples the players' pads into the SIO ports each frame; a self-check fighter or an override can take over port 1.
-- `env_pad_hold_apply` (L8330) — Measurement aid, release builds included: PSX_HOLD_PADS="p1[,p2]" holds those raw pad words (active low, e.g.
-- `sample_headless_pad_into_sio` (L8349) — Headless version of the pad sampling: uses the self-check mash or an override instead of real controllers.
-- `netplay_hold_last_present_tick` (L8404) — §33/§35/§47: re-present last Live frame on a wall-clock cadence while guest sim is frozen (short resim) or TipHold invent-cap stall (admit spin).
-- `netplay_replay_catchup_should_live_present` (L8446) — §47/§51/§63 Layer 4: long Replay catch-up — wall-clock gate for a real VRAM present.
-- `host_stack_used` (L8492) — #include <intrin.h> /* __readgsqword — fiber TEB StackBase
-- `stack_profile_sample` (L8511) — Records one sample of the emulator's host stack use for the stack profile.
-- `stack_profile_json` (L8525) — JSON dump of the profile (callable from C: crash report + TCP command).
-- `present_ring_total` (L8551) — Returns how many presents have been recorded in the present ring.
-- `present_ring_get` (L8552) — Copies the present record with sequence number seq out of the ring; returns 0 when it is too old or not recorded yet.
-- `present_ring_commit` (L8561) — Commit this present's classification.
-- `load_transition_total` (L8592) — Returns how many load transitions have been recorded.
-- `load_transition_get` (L8595) — Copies the load transition record with sequence number seq into out; returns 0 when it is no longer in the ring.
-- `load_transition_note` (L8602) — Records a load transition whenever the read, load or turbo state changes.
-- `depth24_cutover_tick` (L8630) — Tick depth24 cutover state once per present.
-- `depth24_stage_scanout` (L8662) — Depth24 FMV: CRTC width stays full (e.g.
-- `normalize_hotkey_pad_binding` (L8705) — Keeps a hotkey pad binding when it is a valid button or combination; otherwise returns the fallback.
-- `p1_host_button_down` (L8726) — P1 host controller state for shortcut polling: the debug host layer while armed, else P1's assigned SDL gamepad.
-- `p1_host_axis_value` (L8743) — Returns one analog axis value of player 1's host pad, for shortcut polling.
-- `p1_host_present` (L8762) — True when player 1 has a host pad, from the debug host layer or an assigned controller.
-- `direct_shortcut_active` (L8771) — Whether the title's direct allowance for 'shortcut' is in force.
-- `hotkey_shortcut_down` (L8782) — Whether host shortcut 'shortcut' (PSX_ASSIST_BIND_*) bound to 'binding' is held.
-- `direct_shortcut_claim_update` (L8795) — Per frame, before P1 is sampled: the SDL buttons claimed by allowed direct shortcuts leave the guest pad (claimed, and through release once claimed while held).
-- `hotkey_pad_binding_slot` (L8814) — Returns the stored pad binding slot of a host shortcut, or NULL for an unknown shortcut.
-- `title_pad_default` (L8826) — A shortcut's pad binding before the player picks one: the title's direct button, else its Select combination unless the title turned those off.
-- `apply_title_direct_shortcut` (L8841) — game.toml [controller] direct_shortcut(_button): that shortcut's default becomes the one-button combination (saved settings still win) and the launcher captures it as one button.
-- `savestate_menu_sync_overlay` (L8877) — Gives the save state menu the window size, so its canvas follows the window's aspect.
-- `savestate_menu_close` (L8884) — Closes the save state menu and shows a short notice that it is closed.
-- `savestate_menu_toggle` (L8890) — Opens or closes the save state menu; the local mouse is reset, and nothing happens while rewind is open.
-- `savestate_menu_move` (L8909) — Moves the selected save state slot by delta, wrapping around the 12 slots.
-- `savestate_submit_slot` (L8918) — Saves to or loads from a slot when save states are on; returns 0 when they are off or the slot cannot be used.
-- `savestate_menu_submit` (L8951) — Runs the chosen save or load for the selected slot and closes the menu when that succeeds.
-- `savestate_menu_slot_from_key` (L8958) — Maps a number key (1 to 9, then 0) to a save state slot index; returns -1 for any other key.
-- `savestate_menu_handle_key` (L8970) — Handles a key press in the save state menu: moves the selection, picks a slot, or closes the menu. Repeated keys are ignored.
-- `savestate_menu_poll_nav` (L9000) — Each frame, reads the controller and keyboard to move, save, load or cancel in the save state menu, repeating held directions.
-- `rewind_toggle_buttons_down` (L9066) — True while the rewind shortcut's controller buttons are held.
-- `rewind_poll_toggle_buttons` (L9070) — Each frame, opens the rewind view when its controller shortcut is newly pressed and rewind is not already open.
-- `savestate_menu_poll_toggle_buttons` (L9080) — Each frame, opens the save state menu when its controller shortcut is newly pressed, unless rewind is open.
-- `fast_forward_toggle_flip` (L9094) — Switches manual fast-forward on or off and shows a notice; it stays off while the title blocks fast-forward.
-- `fast_forward_toggle_poll_buttons` (L9114) — Each frame, flips fast-forward when its controller shortcut is newly pressed.
-- `rewind_poll_nav` (L9122) — Each frame, reads the arrow keys to move through the rewind view.
-- `rewind_pause_present` (L9173) — Presents the frame shown in the rewind view while the game stays paused.
-- `rewind_host_pause_loop` (L9197) — Freeze guest in vblank present while the rewind filmstrip is open.
-- `host_pause_event` (L9262) — Host pause (host_overlay.h, P1).
-- `host_pause_loop` (L9267) — Freezes the game in the host pause menu: presents the paused picture and reads input until the player resumes.
-- `psx_debug_push_host_key` (L9312) — Debug: inject a host key / gamepad button as an SDL event, so scripted runs can drive host UI (the overlay) through the real event path.
-- `psx_debug_push_host_mouse_ex` (L9335) — Debug: inject mouse input at (x, y) in window points: a move there, then a wheel step (wheel != 0) or, by action, a click (0), press (1), release (2) or nothing more (3) of 'button' (SDL_BUTTON_LEFT/M
-- `psx_debug_push_host_mouse` (L9363) — Debug entry point: injects a mouse move to x, y and a wheel step of the given size; returns the result of the extended call.
-- `host_pause_refuse_netplay` (L9367) — Returns 1 when the host pause must be refused because netplay is running, else 0.
-- `savestate_menu_host_pause_loop` (L9370) — Freeze guest in vblank present while the save-state slot menu is open.
-- `title_page_close` (L9444) — Closes the title's page and clears its input and redraw hooks.
-- `psx_mod_open_title_page` (L9455) — Opens a title page over the game when no save state menu, rewind or netplay is active; returns 0 when it cannot open.
-- `psx_mod_title_page_open` (L9470) — Returns 1 while a title page is open, else 0.
-- `psx_mod_title_page_run_game` (L9471) — Called right before psx_mod_open_title_page: that page opens over the running game instead of pausing it.
-- `psx_bug_report_close_page` (L9473) — The bug report's form closed outside the page's input (debug server).
-- `psx_mod_title_page_redraw` (L9474) — Redraws the title page's canvas now.
-- `psx_mod_set_title_hud` (L9475) — A title's HUD over the running game (e.g.
-- `psx_mod_title_hud_redraw` (L9476) — Redraws the title's HUD canvas now.
-- `psx_mod_set_title_toast` (L9477) — A title's notices (toasts) over everything: the same kind of canvas, drawn after every effect and over the save state menu, a page and the HUD too (blended over them), so a notice shows whatever is op
-- `psx_mod_title_toast_redraw` (L9478) — Redraws the title's notice canvas now.
-- `psx_mod_set_osd_handler` (L9479) — Sets the handler that receives the host's on-screen notices for the title.
-- `psx_mod_set_title_canvas_scale` (L9480) — The title canvases (save state menu renderer, page, HUD, notices) at 'scale' x their size: 240 x scale lines, as wide as the window's aspect gives (320..1024 x scale columns).
-- `psx_mod_title_canvas_scale` (L9481) — Returns the current scale of the title canvases.
-- `psx_mod_set_perf_handler` (L9482) — Sets the handler that receives the performance figures; with telemetry on, the status text is cleared so the next figures go to the new owner.
-- `psx_mod_set_volume_handler` (L9487) — Sets the handler the host calls for the volume control.
-- `psx_mod_host_pad_kind` (L9488) — Returns the kind of host pad (Xbox, PlayStation or generic); the PSX_PAD_KIND variable can override it.
-- `psx_mod_request_screenshot` (L9526) — Save the next presented picture (with the OSD, a page or HUD, as shown) as a PNG at path; 0 when the backend cannot read it back (Vulkan, headless).
-- `psx_mod_set_pointer_image` (L9527) — A title's mouse pointer (OpenGL): 'argb' (straight alpha, at most 64 x 64, copied) is drawn last at every swap -- over every effect, the OSD, the save state menu, pages, HUD and notices -- each of its
-- `psx_mod_set_pointer` (L9530) — Shows or hides the title's mouse pointer and places it at x and y.
-- `psx_mod_set_pointer_scale` (L9533) — The pointer's size: each image pixel is 'scale' game pixels (1, the default, one; 0.5 half as big; whole screen pixels per image pixel once that is 1 or more).
-- `psx_mod_window_to_display` (L9536) — Window coordinates (as SDL's mouse events give them) to the display pixels of the last game picture presented (0..display width x 0..height; a native-wide picture's margins fall below 0 and past the w
-- `psx_mod_savestate_menu_command` (L9539) — Runs a command (op) on the open save state menu for a slot, such as closing it; returns 0 when the menu is not open.
-- `psx_mod_savestate_menu_set_buttons` (L9553) — The controller's buttons in the save state menu, as SDL gamepad buttons: for a title whose confirm is not the south button, or whose player moved it.
-- `psx_mod_savestate_menu_selected` (L9558) — The save state menu's selected slot while it is open, else -1.
-- `title_page_buttons` (L9563) — P1's controller as PSX_MOD_PAGE_* bits (the debug host layer too).
-- `title_page_running_service` (L9588) — One frame of a page over the running game: the host's buttons, with the pause loop's held-at-opening and repeat rules.
-- `title_page_service` (L9612) — Each frame, runs the open title page: over the running game, or through the host pause loop while the game is paused.
-- `title_page_host_pause_loop` (L9618) — Holds the game paused while a title page is open, reading the host controller for page navigation.
-- `controller_port_swap_toggle` (L9718) — Ctrl+F6: move controller 1 to console Port 2, or back.
-- `headless_present_image_ring_capture` (L9739) — Headless has no present surface, but automated A/B runs still need the frame-indexed record of what a windowed build would show: the displayed band of the native-wide surface on a wide game frame, oth
-- `host_player_input_event` (L9812) — Handles a keyboard, mouse or controller event for player 1 and returns true when the event was used.
-- `disc_tray_toast` (L9830) — What the player sees after a lid cycle they (or the title) asked for.
-- `md_registry_path` (L9866) — Path of the multi-disc save registry (discos.ini) in the memory-card directory.
-- `md_card_key` (L9872) — A card's registry key: its file relative to the memory-card directory, so moving the whole directory keeps the records.
-- `md_see_card` (L9880) — Tell the registry what is in slot 'c' now (nothing while a slot image is mounted over the player's card, or the slot is empty).
-- `md_record` (L9896) — The game finished writing card 'c': the saves it changed were made on the disc in the drive now.
-- `multidisc_poll` (L9905) — Once per VBlank on the emulation thread, next to disc_request_poll.
-- `multidisc_session_open` (L9941) — At each session start, after the cards are loaded: open the registry and take the cards as they are now as the baseline.
-- `multidisc_boot_disc` (L9965) — Disc of this game's newest save, 0 when there is none: the card registry (its record time) against the savestates (file time; the disc is in the file name).
-- `md_list_tree` (L10016) — The discs of a set may be swapped without the lid only when the guest cannot tell: same region, each disc's own serial, and every file two discs both carry at one path sits at the same LBA with the sa
-- `multidisc_layout_matches` (L10028) — True when the discs of a set share region, serials and file LBAs, so a quiet swap is safe.
-- `disc_request_poll` (L10055) — game.toml [[game.disc_requests]]: once per VBlank, on the emulation thread, put in the disc the title is asking for.
-- `drain_host_events` (L10062) — Handles every pending SDL event, dropping the ones a plugin's input block holds back.
-- `local_mouse_live` (L10245) — True when the local mouse may drive the game this frame, given the debug pad override word.
-- `sdl_vblank_present_body` (L10265) — Body of one VBlank present: finishes the frame's presentation and returns the netplay epilogue for the caller.
-- `render_thread_vblank` (L11624) — Render thread: start once, then close every frame (after its present, before pacing, so the render thread draws while the guest waits).
-- `dynres_requested` (L11670) — The dynamic resolution setting in force: the environment value when set, else the saved setting.
-- `dynres_min_value` (L11674) — The lowest dynamic resolution scale in force: the environment value when set, else the saved minimum.
-- `dynres_setup` (L11681) — After GL context init: the ceiling is what the backend allocated, the floor the configured minimum as a scale (never above the ceiling).
-- `psx_input_pad_shortcut_get` (L11727) — ---- psx_input_config.h: controller shortcut bindings ([hotkeys] *_pad) ----
-- `psx_input_pad_shortcut_set` (L11732) — Sets the controller binding of a host shortcut; returns 0 for an unknown shortcut or an invalid binding.
-- `psx_input_pad_shortcuts_save` (L11739) — Write the four bindings to settings.toml [hotkeys].
-- `psx_input_host_keys_save` (L11751) — static std::string g_host_keymap_path; /* the config.ini [KeyMap] came from
-- `psx_input_host_pad_button` (L11756) — ---- psx_input_config.h: host actions for a title's own shortcuts ---------
-- `psx_input_host_action` (L11760) — Runs a host action for a title's own shortcut, such as opening the save state menu; returns 0 when refused.
-- `psx_input_savestate_submit` (L11774) — Save to / load from user slot 0..SAVESTATE_SLOTS-1 as the save state menu does: refused (with an OSD note) where the menu would refuse; the result comes later through the usual notification.
-- `psx_input_set_player_savestates` (L11779) — The player's save states on (1, the default) or off (0), e.g.
-- `psx_input_player_savestates` (L11784) — Returns 1 when player save states are on, else 0.
-- `psx_video_current` (L11786) — Fills the video settings struct with the current fullscreen, scale and filter settings.
-- `psx_video_apply_live` (L11806) — Runtime side (main.cpp).
-- `debug_toggles_on` (L11900) — True when debug toggle keys are on: from the PSX_DEBUG_TOGGLES variable, else the saved setting.
-- `dbg_texfilter_name` (L11906) — Returns the name of a texture filter number, for debug output.
-- `debug_toggle_summary` (L11909) — Writes a one-line summary of the debug toggles and the current scale, dynamic resolution and widescreen state into buf.
-- `debug_toggle_key` (L11927) — Applies the debug toggle bound to a key and writes a short message into out; returns nonzero when the key was a toggle.
-- `psx_debug_toggle_key` (L12017) — Debug server: simulate a toggle key ({"cmd":"debug_key","key":"1"}).
-- `dynres_apply_level` (L12032) — Sets the dynamic resolution to a level, changing the renderer scale only when the level differs from the current one.
-- `dynres_tick_rt` (L12054) — Render-thread mode: one sample per guest VBlank from what the render thread measured since the last one (its frames' costs arrive a few frames late) and the time the emulation thread spent blocked on
-- `dynres_tick` (L12136) — One guest VBlank, after its present.
-- `psx_dynres_summary` (L12273) — Debug server (dynres, dynres_force, video_info).
-- `psx_dynres_force` (L12282) — Forces the dynamic resolution to a scale for debugging; returns the level set, or -1 when dynamic resolution is off.
-- `psx_dynres_status_json` (L12290) — Writes the dynamic resolution status as JSON into out, from the render-thread or control state.
-- `sdl_vblank_present` (L12370) — Presents one VBlank: marks the performance meter's VBlank boundary, then runs the VBlank epilogue as its own section.
-- `sdl_vblank_present_` (L12378) — Runs the body of a VBlank present: syncs the guest cadence, presents the frame, and sets the turbo draw-skip state for the next frame.
-- `netplay_expect_for_disc` (L12427) — The netplay mount policy for ONE image.
-- `gcs_gate_read_ram` (L18328) — Reads a span of guest RAM at phys for the gate check; returns 0 when RAM is not available.
-- `mh_quality_live_rows` (L18382) — std::string g_ovl_q_summary, g_ovl_q_reason; /* fixed at menu setup
-- `mh_refresh_snapshot` (L18400) — Refreshes the overlay menu's snapshot of the current video settings and netplay state.
-- `mh_netplay_active` (L18419) — Returns 1 when netplay is active as the overlay menu last saw it, else 0.
-- `ovl_open` (L18430) — True when the overlay menu is open.
-- `mh_set_paused` (L18432) — Asks for the game to pause or resume from the overlay menu; pausing is refused during netplay and then returns 0.
-- `mh_video_get` (L18437) — Copies the current video settings, as the overlay menu sees them, into out.
-- `mh_restart_bits` (L18442) — Works out which restart groups a video settings change touches, returned as bits.
-- `mh_video_apply` (L18460) — Applies a video settings change from the overlay menu and returns the restart bits it needs.
-- `mh_mod_set` (L18475) — The provider never touches the mod catalogue itself (it may run on the GL thread): every change is posted here, recorded in the catalogue and saved to mods/state.toml on the main thread, and handed to
-- `mh_reload_bindings` (L18482) — Asks the main thread to reload the key bindings after an overlay menu change.
-- `mh_request_exit` (L18483) — Asks the program to exit from the overlay menu, quitting or relaunching; an unknown value means quit.
-- `mh_disc_count` (L18497) — Returns how many discs the disc tray can switch between.
-- `mh_disc_mounted` (L18498) — Returns the number of the disc currently in the tray.
-- `mh_disc_path` (L18499) — Returns the file path of disc number n in the set.
-- `disc_cycle_now` (L18500) — Switches the tray to disc n from the overlay menu and returns the tray result code.
-- `mh_disc_insert` (L18512) — Requests that disc n be inserted; returns -1 for a bad number, 3 during netplay, otherwise the request result.
-- `ovl_video_from` (L18523) — Builds the video settings to apply from the launcher settings, keeping the fields the menu does not show.
-- `mh_launcher_settings_get` (L18541) — Fills the launcher settings with the current video settings.
-- `mh_launcher_settings_apply` (L18580) — Applies the launcher's settings as a video change and returns the restart bits it needs.
-- `mh_quality_redetect` (L18591) — Returns the graphics quality preset detected for this machine.
-- `mh_launcher_game_info` (L18593) — Fills the launcher's game info for this title, including its profile and quality settings.
-- `ovl_sink` (L18650) — Passes an overlay input event to the overlay's event handler; returns 0 when no overlay is loaded.
-- `ovl_draw` (L18651) — Asks the overlay to draw itself at the window size w by h.
-- `recomp_overlay_setup` (L18662) — Sets up the overlay menu on the main thread once per GL context: the preset strings and the display its preset rows use.
-- `psx_debug_menu_host_json` (L18709) — Debug server: menu host state (provider, open, pause, capture, snapshot).
-- `recomp_overlay_detach` (L18728) — Before the GL context goes away (session teardown), with it current: the draw hook is removed first (it waits for an in-flight draw), then the provider frees its GL objects.
-- `host_pause_service` (L18740) — Each frame, while the host pause is on, refreshes the menu snapshot and sets the UI capture state.
-- `main` (L18893) — Program entry point: sets up the runtime from the command line, runs the emulation loop and returns the exit code.
+- `renderer_row_swap` (L1647) — Launcher / menu renderer row <-> renderer ID.
+- `launcher_renderer_row` (L1650) — A renderer ID as a launcher row: an unknown ID, or raw Vulkan in a game that does not offer it, lands on the default.
+- `dynres_note_savestate_loaded` (L1711) — A savestate load re-stages VRAM and re-anchors pacing: hold for a while.
+- `video_scale_ceiling` (L1724) — Highest internal resolution scale the active renderer allows: the OpenGL limit or the software limit.
+- `effective_internal_resolution` (L1731) — Session priority: environment override, active mod request, player setting.
+- `apply_internal_resolution` (L1740) — Resolve the Internal resolution preset into g_video_scale.
+- `internal_resolution_for_launcher` (L1750) — The value the launcher row starts on: the preset, or the legacy factor shown as the preset it matches (3 -> 720p) or as its own "Nx" entry.
+- `psx_mod_allow_direct_shortcut` (L1786) — Lets a title use one host shortcut directly; returns 1 when accepted and 0 for an unknown shortcut.
+- `psx_mod_set_rewind_blocked` (L1792) — Refuse local Rewind while the title is in a mode it must not rewind (e.g.
+- `psx_mod_set_savestate_menu_renderer` (L1796) — Sets the function a title uses to draw the save state menu.
+- `psx_mod_set_host_rumble` (L1805) — Title-supplied host rumble for one guest port (0-based): DualShock motor values (small: 0 off / nonzero on, large: 0..255) for a title that computes vibration but cannot send it over SIO to the presen
+- `psx_mod_set_savestate_blocked` (L1820) — Refuse saves and loads while trusted host gameplay state cannot be restored by the guest serializer.
+- `psx_mod_set_savestate_load_blocked` (L1823) — Play restrictions for a title mode such as an achievement hardcore mode (RetroAchievements forbids loading states and debug tools there).
+- `psx_mod_set_fast_forward_blocked` (L1830) — Blocks manual fast-forward while the title asks for it (nonzero), or allows it again (0).
+- `psx_mod_set_idle_loop` (L1836) — extern "C" void psx_idle_skip_set_area_sites(const uint32_t *pcs, int n); /* psx_cycles.c
+- `psx_mod_set_fast_forward_speed` (L1839) — The manual fast-forward's speed for the title (e.g.
+- `psx_mod_fast_forward_speed` (L1844) — Returns the manual fast-forward speed in force for the title.
+- `input_blocked` (L1851) — True while a mod's input block or its release wait is in force.
+- `psx_mod_set_input_block` (L1852) — Every input of the player's ignored while a plugin does something hidden (1 on, 0 off): the game's pads read as released (the plugin's pad transform still runs, and what it writes reaches the game), a
+- `psx_mod_set_hidden_fast_forward` (L1865) — Fast-forward the plugin turns on for a stretch it hides (the title's own screens behind a cover): 2..16 times, -1 unbounded, 0 off.
+- `psx_mod_set_debug_tools_restricted` (L1870) — Restricts the debug server's tools when a title asks, passing the flag on to the debug server.
+- `psx_mod_set_debug_passive_recorders` (L1873) — The debug server's passive recorders (debug_server.h): 1 always, 0 never, 2 from the first debug request on (a title's players pay nothing for them while no tool is attached).
+- `psx_mod_stock_disc_path` (L1880) — Path of the disc the player picked, never a disc-patching mod's private image: identifies the stock title to outside services (e.g.
+- `quality_preset_for` (L1960) — Returns the graphics quality preset for a tier number, or NULL when the tier has no name or no preset.
+- `quality_preset_in_force` (L1967) — True when a valid graphics quality preset is currently applied.
+- `quality_gl_probe` (L1977) — The [video] globals a preset can set, from a parsed runtime block (the same assignments game.toml's [video] gets at startup).
+- `quality_startup` (L1996) — Detect / restore the graphics preset (docs/QUALITY_PRESETS.md) right after game.toml loads, before anything reads gc.runtime: the chosen preset's runtime block replaces it, so every [video] consumer b
+- `quality_save_user_settings` (L2043) — Saves the player's graphics quality choice into the user settings file, keeping the values on disk when the preset was not offered.
+- `quality_apply_video_globals` (L2067) — Copies a runtime configuration's video settings into the global video variables.
+- `psx_presentation_fast_forward` (L2114) — Returns 1 while the presentation runs in turbo (fast-forward), else 0.
+- `psx_turbo_present_counts` (L2124) — Writes how many turbo frames were shown, partly shown and waited on into shown, partial and waits.
+- `turbo_draw_skip_mode` (L2137) — Turbo draw skip (on by default; PSX_TURBO_DRAW_SKIP=0 draws every frame, =force skips three frames in four, turbo or not, to compare the guest): asked by gpu.c at each flip, about the frame 'lead' fli
+- `psx_turbo_skip_next_frame` (L2145) — During turbo, decides whether the next frame skips drawing, given the lead frame count; returns 1 to skip.
+- `pm_guest_period_ms` (L2203) — Returns the guest frame period in milliseconds for the frame pacer.
+- `debug_get_fmv_config` (L2231) — Gives the debug server the FMV settings: auto-skip, table size, movie id, the no-XA-hold flag and the config path.
+- `ensure_sdl_pixel_buf_capacity` (L2256) — Grows the SDL pixel buffer to hold at least the given number of pixels; returns false when memory allocation fails.
+- `title_netplay_aspect_index` (L2271) — Maps a width-to-height ratio to a netplay aspect index: 2 for 21:9, 1 for 16:9, 0 for anything else.
+- `title_netplay_fix_caps_view` (L2275) — Sets the aspect ratio in the netplay match capabilities to the title's fixed aspect, when the title has one.
+- `netplay_commit_mods` (L2289) — Install the netplay session's mod plan without touching the persisted offline selection.
+- `netplay_local_viewport_native_wide` (L2318) — Native-wide per-camera views ([netplay] local_viewport_renderer = "native_wide").
+- `psx_mod_set_widescreen_hud_size` (L2325) — HUD size for the auto-UI widescreen HUD ([widescreen] auto_ui_squash): 0 keeps it at the display height's scale ("original"), 1 makes it proportional (unchanged up to 16:9, shrinking by sqrt((16:9) /
+- `psx_mod_set_fixed_display_aspect` (L2331) — Sets a fixed display aspect ratio for the title (numbers up to 99); returns 1 when accepted, 0 otherwise.
+- `psx_mod_set_adaptive_display_aspect` (L2349) — Sets an adaptive display aspect ratio capped at the given maximum, or uncapped when both maximums are zero.
+- `reset_mod_owned_presentation` (L2406) — Clears everything a title's mod set for presentation: internal resolution, local mouse capture and player keybinding sessions.
+- `session_disc_path` (L2471) — The disc a session mounts: a disc-patching mod's private patched image when the committed plan built one, else the stock disc, which stays untouched (master behaviour).
+- `psx_mod_set_native_vblank_rate` (L2482) — Set the wall-clock cadence of simulated guest VBlanks.
+- `psx_mod_set_frame_interpolation` (L2516) — Enable presentation-only frame interpolation while leaving guest VBlank, game logic, timers, and audio at their stock cadence.
+- `psx_mod_set_frame_interpolation_blend` (L2550) — Usually called from activation.
+- `psx_mod_set_frame_interpolation_source` (L2573) — Chooses whether frame interpolation paces on the VBlank or on the display flip; other values are rejected with a message.
+- `psx_mod_set_auto_skip_fmv` (L2588) — Turns automatic FMV skipping on (1) or off (0); other values are rejected with a message.
+- `psx_mod_set_bezel_artwork` (L2601) — Draw still artwork behind the game image in OpenGL letterbox/pillarbox margins.
+- `psx_mod_set_load_acceleration` (L2613) — Sets how fast a load runs in wall-clock time, with a multiplier and a count of release frames, without changing guest timing.
+- `psx_mod_set_disc_speed` (L2632) — Sets the CD speed divisor for sector delays and the per-frame limit on instant reads.
+- `psx_mod_set_controller_mode_override` (L2656) — Forces one player's controller mode (analog or digital) when the player and mode are valid; otherwise rejects it.
+- `psx_mod_set_controller_presentation_policy` (L2671) — Registers a callback that decides how one player's controller is presented, with an initial mode.
+- `clamp_window_aspect` (L2724) — Opening client size for the game window, from the primary display's usable area (see window_size.h).
+- `aspect_gcd` (L2732) — Greatest common divisor of two ints, used to reduce an aspect ratio; never returns less than 1.
+- `aspect_gcd64` (L2737) — Greatest common divisor of two 64-bit values, taken on their absolute values.
+- `netplay_local_viewport_projection_aspect` (L2744) — Works out the projection aspect ratio for a netplay local viewport from the presented ratio; does nothing when an output is null.
+- `refresh_widescreen_projection` (L2789) — Recomputes the widescreen projection; it is turned off again when the game has not started.
+- `update_adaptive_widescreen` (L2843) — Follow the host window without feeding its absolute pixel size into guest rendering.
+- `configure_core_gl_context_attributes` (L2893) — SDL GL attributes are global inputs to the next context creation.
+- `psx_ws_set_native_wide` (L2930) — Live native-wide vs squash toggle (ws_nw TCP command) for A/B comparison.
+- `psx_ws_get_native_wide` (L2935) — Returns 1 when the native-wide widescreen view is on, else 0.
+- `psx_debug_display_aspect` (L2939) — TCP diagnostics: change the rendered view without moving, resizing, raising or focusing the user's window.
+- `psx_debug_window_size` (L2956) — Resize the game window as a player would (Fit/adaptive widescreen follow the resulting window events).
+- `psx_video_resolution_info` (L2998) — video_info (debug server): the Internal resolution state as main.cpp sees it, plus the game window's size in points and in pixels.
+- `psx_video_config_telemetry` (L3018) — Fills the telemetry struct with the current video configuration, such as the active renderer and its settings.
+- `software_present_with_telemetry` (L3032) — All software swaps, including display-disabled and held frames.
+- `present_shot_request` (L3050) — Asks for the next presented picture to be saved as a PNG at path; returns 0 when headless, with no path, or when no surface can be read back.
+- `psx_video_telemetry_capture` (L3069) — Backend hook: atomically claim a staged shot (returns 1 and fills 'out'), then call present_shot_done(ok) once the PNG is written — or not written.
+- `present_shot_take` (L3074) — Claims a staged screenshot request and copies its path into out; returns 1 when a request was waiting.
+- `present_shot_done` (L3086) — ok = 1 only when a PNG actually landed on disk.
+- `present_shot_seq` (L3092) — Returns the sequence number of the latest screenshot request.
+- `present_shot_ok` (L3093) — Returns 1 when the latest screenshot was written to disk, else 0.
+- `netplay_cpu_auth_gpu` (L3110) — True while netplay owns the GPU path: CPU VRAM is digest/snap authority.
+- `netplay_gl_dual_quality` (L3116) — Dual-raster present quality: GL FBO at settings SSAA, SW@1× for snaps.
+- `ensure_sdl_present_texture` (L3126) — Creates or grows the SDL texture used for software presentation to at least the given width and height; does nothing when it already fits.
+- `ensure_sw_sdl_present` (L3150) — Create SDL_Renderer + streaming texture for software present.
+- `psx_frontend_netplay_force_sw_gpu` (L3205) — Rollback/delay netplay: guest VRAM must be CPU-authoritative.
+- `audio_legacy_mode` (L3354) — Observability + A/B. PSXRECOMP_AUDIO_LEGACY=1 keeps the historical push model (SDL_QueueAudio, no bridge) so the underrun baseline can be measured against the bridge from a single build; default (unse
+- `sdl_drc_callback` (L3371) — SDL audio callback: fills the output stream from the audio ring buffer, or writes silence while the buffer is not ready.
+- `find_upward` (L3381) — Walks up from a start folder until it finds a folder that holds the marker file; returns that folder or an empty path.
+- `exe_dir_from_argv` (L3404) — The directory the running executable lives in — the SINGLE anchor for every runtime file (game.toml, disc, BIOS, settings.toml, caches, memcards, sidecar .cfg).
+- `resolve_existing_runtime_path` (L3437) — Resolves a path given on the command line to an existing runtime file; empty when no such file is found.
+- `sidecar_cfg_path` (L3457) — Path of a sidecar config file: disc.cfg lives in the player's folder, the others next to the exe.
+- `anchor_on_exe_dir` (L3468) — Relative paths in settings.toml and the bios.cfg / disc.cfg sidecars are relative to the game folder.
+- `read_cached_path` (L3474) — Reads a saved path from a sidecar config file; returns an empty path when the file is missing.
+- `user_dir_from_argv` (L3492) — userdir.cfg next to the exe (one line, like disc.cfg; relative = from the exe folder) names the player's folder: settings.toml, config.ini, input.ini, keybinds.ini, disc.cfg and the default memcard_di
+- `psx_user_dir` (L3503) — The player's folder named by userdir.cfg next to the exe (settings, keys, cards); "" when it is the exe folder.
+- `write_cached_path` (L3505) — Writes a path into a sidecar config file, relative to the game folder when it lies inside it.
+- `frontend_unattended` (L3516) — Nobody is at the screen: never block on a modal dialog or a file picker.
+- `launcher_warning` (L3518) — Prints a warning to stderr and, when someone is at the screen, also shows it in a message box.
+- `launcher_info` (L3527) — Prints an info message to stderr and shows it in a message box unless the run is unattended.
+- `pick_runtime_file` (L3536) — Asks the player to pick a file in a dialog; never opens a dialog in headless runs, where it returns false.
+- `expected_serial_for_disc` (L3619) — The serial THIS image is expected to carry: the set's per-disc value when the game declared one, the game's own id otherwise.
+- `uppercase_ascii` (L3626) — Returns a copy of the string with its ASCII letters in upper case.
+- `region_label_from_serial` (L3637) — Region display label for the launcher, derived from the game-id serial prefix (e.g.
+- `read_at` (L3648) — Reads len bytes at a file offset into out; returns false when the seek or the read fails.
+- `validate_disc_image` (L3663) — Checks a disc image against the game ID through the shared disc-identity module; the result says whether it opened and matched.
+- `validate_disc_for_launch` (L3687) — True when the disc image opens and matches the game ID, so it may be launched; otherwise false.
+- `normalize_disc_path_for_launch` (L3707) — Returns the path the disc resolver mounts, so a usable cue keeps its track map.
+- `resolve_persisted_disc_path` (L3712) — Resolves a disc path saved in the settings against the exe folder and normalizes it for launch; empty when the path is empty.
+- `roster_index_for_disc` (L3736) — Which image of a MULTI-DISC set to mount, given the roster this build was made from (game.toml [game] discs), the player's persisted [disc] selected index, and the [disc] path the launcher last wrote.
+- `resolve_selected_disc` (L3746) — Picks the disc to mount from a multi-disc roster and the player's selection; for a single disc it returns the saved path.
+- `bios_backend_for_file` (L3769) — Identity-match a file against a linked backend.
+- `bios_module_supported_here` (L3798) — True when a BIOS module supports the exe folder.
+- `bios_accepted_images` (L3803) — Returns a text list of the BIOS image names accepted by the linked BIOS backends, for messages.
+- `validate_bios_for_launch` (L3826) — Identity-gate a player-chosen BIOS and activate its backend on success.
+- `resolve_bios_for_runtime` (L3881) — Resolve which BIOS image file to load, and activate its backend.
+- `resolve_disc_for_runtime` (L3979) — Works out which disc to mount at startup from the config, the override argument and the game ID; returns the chosen path.
+- `resolve_bios_path` (L4034) — Resolves the BIOS file path from the requested argument, looking in the exe folder; empty when none is found.
+- `retail_bios_file_ok` (L4079) — First-run / setup discovery of a retail BIOS the player already dumped next to the game (docs/BIOS_SELECTION.md).
+- `discover_retail_bios_near` (L4105) — Looks next to the game for a retail BIOS dump under a known file name; returns its path or an empty path.
+- `resolve_match_session_bios_path` (L4139) — Match-only BIOS from lobby 'session_bios'.
+- `default_memcard_dir` (L4183) — Fallback memcard directory used when no game config (or its [runtime] block) specifies one: the executable's directory (authoritative, never cwd — see exe_dir_from_argv), so saves always live next to
+- `apply_netplay_local_viewport_aspect` (L4203) — Applies the netplay local viewport aspect when netplay is on and the viewport mode asks for it.
+- `host_refresh_matches_guest_cadence` (L4238) — Host-only: lockstep already couples peers.
+- `refresh_host_display_cadence` (L4245) — Re-reads the host display refresh rate and updates the frame cadence; the force flags make it log or probe again.
+- `guest_video_standard_hz` (L4321) — Frame rate of the guest's video standard: 50 Hz for PAL, otherwise the NTSC rate from the frame period.
+- `sync_guest_cadence_to_video_standard` (L4325) — Updates the guest frame period when the video standard changes between PAL and NTSC.
+- `host_driver_vsync_unreliable` (L4353) — Reports whether the display driver's vsync cannot be trusted: always 0 on Windows, a platform check elsewhere.
+- `present_vsync_owns_cadence` (L4383) — True when vsync sets the frame cadence: vsync is on and not turned off by netplay or by the driver check.
+- `psx_present_vsync_owns_cadence` (L4399) — C accessor for the renderers (frame_pacing.h).
+- `present_effective_swap_interval` (L4403) — The swap interval to present with: 0 when netplay forces vsync off, otherwise a value from the vsync and interpolation settings.
+- `present_should_wall_pace` (L4415) — True when the outer frame pacer should wait; it stays off when frame interpolation already splits the frame interval.
+- `apply_present_cadence` (L4440) — Applies the present swap interval to the GL context or the SDL window.
+- `psx_video_set_vsync` (L4455) — Live display controls for trusted title plugins (an in-game options page).
+- `psx_video_set_smooth_motion` (L4466) — Smooth motion from a mod's menu, live: frame generation needs the render thread, which otherwise starts only at the first VBlank of a session; asked here, it starts at the next VBlank (render_thread_v
+- `psx_video_hold_smooth_motion` (L4482) — Smooth motion for a while, nothing saved: a title whose own 60 fps falls back to 30 in some scenes holds it on there, so the picture keeps 60.
+- `psx_video_get_vsync` (L4494) — Returns 1 when vsync is on, else 0.
+- `psx_video_set_window_size` (L4495) — Resizes the game window to w by h when it is windowed and at least 320 by 240; otherwise does nothing.
+- `psx_video_get_window_size` (L4501) — Writes the game window's width and height into w and h; zero when there is no window.
+- `psx_video_set_fps_overlay` (L4507) — Turns the frame-rate overlay on or off, toggling telemetry only when its state changes.
+- `psx_video_get_fps_overlay` (L4510) — Returns 1 when the frame-rate overlay is on, else 0.
+- `log_present_cadence` (L4512) — Logs which of vsync or the frame pacer owns the present cadence, for diagnostics.
+- `netplay_host_present_uncap` (L4551) — Turns vsync off for the netplay host's presentation and reapplies the cadence.
+- `netplay_host_present_restore` (L4556) — Restores vsync for the netplay host's presentation after the uncap, when it had been turned off.
+- `netplay_soft_exit` (L4566) — Ends a netplay session after a disconnect and tells the player why: a boot-digest mismatch or the other player leaving.
+- `netplay_hostport_addr` (L4594) — "address:port" as the netplay library reads it: the port follows the last colon and must be a number up to 65535, an empty address means every address of this computer, and a name is looked up (IPv4).
+- `netplay_bind_probe` (L4643) — Why a LAN netplay start failed.
+- `netplay_start_failure` (L4716) — A netplay start failed: print what failed and return the sentence for the player.
+- `shutdown_runtime` (L4744) — Shuts the runtime down in order, starting with the local mouse, then the background workers and devices.
+- `teardown_game_session_keep_lobby` (L4771) — Tear down the game window/GL/audio after a lobby soft-return.
+- `sdl_audio_gain_ramp` (L4824) — Linear gain ramp g0 -> g1 across a block of interleaved stereo frames.
+- `turbo_audio_mode` (L4844) — Turbo audio mode from PSX_TURBO_AUDIO: 0 drops the excess audio, 1 compresses it in time, 2 uses the music classifier; read once.
+- `psx_mod_set_turbo_audio` (L4852) — The manual fast-forward's sound: 0 as it was (the audio bridge drops the excess in blocks: a click at every seam), 1 compressed in time (audio_turbo.h: the pitch kept, no seams, at any speed), 2 that
+- `psx_mod_set_music_voice_classifier` (L4855) — Mode 2's classifier: the title's music voices right now (bit v = SPU voice v), called at each key-on in the guest's own SPU access (read RAM only).
+- `psx_mod_music_changed` (L4858) — Tells the audio module that the title's music has changed.
+- `sdl_audio_pump` (L4860) — Advances the SPU by the guest's cycles and queues its samples for the audio device; discard_output drops them instead.
+- `psx_audio_out_stats` (L5041) — Audio gating across turbo-loads transitions.
+- `runtime_perf_parse_window` (L5121) — Parses a start and end frame window from text for the runtime perf diagnostic; returns false when the text is not valid.
+- `runtime_perf_init` (L5136) — Reads PSX_RUNTIME_PERF_DIAG once to decide whether the runtime perf diagnostic is on.
+- `runtime_perf_snapshot` (L5179) — Captures the current counter, frame number and the other timing counters into one snapshot.
+- `runtime_perf_ticks_ms` (L5206) — Converts performance counter ticks to milliseconds.
+- `runtime_perf_bench_tick` (L5210) — Advances the benchmark window of the runtime perf diagnostic: starts it at the configured frame and reports when it ends.
+- `runtime_perf_frame_begin` (L5256) — Start of a frame for the runtime perf diagnostic: initializes it and records the frame start time when it is enabled.
+- `runtime_perf_frame_end` (L5268) — End of a frame for the runtime perf diagnostic: records when the frame exited.
+- `runtime_perf_section_begin` (L5278) — Returns the counter at the start of a timed section, or 0 when the diagnostic is off.
+- `runtime_perf_section_end` (L5282) — Adds the time since start to a section's total; does nothing when start is 0.
+- `frame_report_tick` (L5302) — Frame-rate readout available in EVERY product, release included.
+- `runtime_perf_diag_tick` (L5358) — Each tick, prints the runtime perf line with frame timing and the audio underrun and overflow counts.
+- `spu_output_suppressed` (L5472) — spu.c output gate: samples rendered during rollback resimulation (already heard once) and during the FMV-skip mute advance the SPU but are not queued for the host.
+- `sdl_audio_pump_midframe` (L5478) — Invoked from the guest-derived VBlank edge (interrupts.c).
+- `sdl_audio_update` (L5499) — Each audio pass: tags the audio events with the frame counter and runs the audio path, honoring the hard-mute and turbo sink settings.
+- `controller_map_for` (L5655) — Returns the button map for a player: the map saved for that controller's GUID when there is one, else the shared default map.
+- `trim_copy` (L5663) — Returns a copy of the string without its leading and trailing white space.
+- `resolve_overlay_capture_path` (L5675) — Resolve the durable additive overlay-capture store.
+- `lower_copy` (L5746) — Returns a lower-case copy of the string.
+- `parse_bool_value` (L5752) — Reads a true or false word (1, yes, on, true and their opposites); returns the fallback for anything else.
+- `parse_controller_source` (L5759) — Parses one controller source name from input.ini into a source; none, disabled or empty gives no source.
+- `parse_source_list` (L5860) — Splits a comma-separated list of controller source names into a list of sources.
+- `apply_sources_to_map` (L5873) — Sets the sources of one named PSX input in a controller map from its source list text.
+- `set_default_controller_mapping_into` (L5883) — Fills a controller map with the default mapping, keeping the D-pad and sticks separate.
+- `set_default_controller_mapping` (L5913) — Resets the shared controller map to the defaults and clears the per-controller maps.
+- `default_input_ini_text` (L5918) — Returns the text of a default input.ini file: comments and the default mapping lines.
+- `load_input_config` (L5961) — Loads the controller mapping from input.ini in the player's folder, starting from the default mapping.
+- `controller_source_name` (L6049) — ---- psx_input_config.h: the controller map for a title's controls menu ----
+- `controller_sources_text` (L6063) — Writes a list of controller sources as the comma-separated text used in input.ini.
+- `controller_map_entry` (L6073) — Finds the map entry for an input.ini name; returns NULL when there is none.
+- `psx_input_map_get` (L6079) — The sources of one PSX input of the controller map as input.ini writes them ("a", "leftshoulder,rightx-", "" = none).
+- `psx_input_map_set` (L6086) — Replace them, in the global map and every per-controller one.
+- `psx_input_map_save` (L6098) — input.ini rewritten line by line: a mapping key's value replaced by the current map, missing [mapping] keys added at the end of that section, every other line (comments, [controller], unknown keys) ke
+- `player_ffb_backend` (L6170) — Returns the force-feedback backend of one player's haptic device.
+- `jogcon_ffb_neutral_all` (L6175) — Pause / disconnect / session end: the wheel goes neutral now.
+- `psx_jogcon_ffb_set_player_enabled` (L6186) — The player's EXPERIMENTAL wheel force-feedback setting, live: takes effect on the next VBlank; turning it off makes every wheel neutral now.
+- `psx_jogcon_ffb_player_enabled` (L6194) — Returns 1 when the experimental wheel force feedback is on, else 0.
+- `close_player_haptic` (L6196) — Sets one player's wheel to neutral and closes its force-feedback device.
+- `close_player` (L6203) — Closes one player's controller and its haptic device, and stops its rumble.
+- `close_controller` (L6219) — Closes the controller of every player slot.
+- `device_claimed_by_other` (L6224) — True when another player slot already uses the same controller device.
+- `open_player` (L6236) — Open the SDL controller whose GUID matches p.guid.
+- `update_jogcon_ffb` (L6321) — Forward the emulated DualShock's two motors to the SDL controller assigned to the same PSX port.
+- `update_controller_rumble` (L6350) — Each frame, sends the rumble strength to each player's controller; PSX_RUMBLE_TRACE turns on a trace.
+- `pad_mode_boot_analog` (L6408) — The pad type a mode reports before any input has been sampled (boot / hotplug).
+- `pad_type_boot` (L6412) — The pad type shown at boot for a player: a JogCon wheel, a DualShock when analog, else a digital pad.
+- `pad_type_boot_for_slot` (L6419) — Boot/hotplug type for slot s: a registered title pad transform names the type it presents before its first frame; otherwise the device/mode type.
+- `effective_player_mode` (L6427) — Keyboard mappings can drive both DualShock sticks.
+- `effective_player_mode_for_sio` (L6433) — Pad mode for the SIO seat this sample will drive.
+- `assert_sio_pad_profile` (L6443) — Assert one slot's real SIO profile (connection, config capability) from its device/mode/policy and return the pad mode to present at boot.
+- `refresh_player_devices` (L6466) — Open/close SDL handles so they match g_players, and (re)assert each slot's PSX connection + pad type.
+- `set_player_device` (L6498) — Parse a [controller] device string into a player slot: "none" -> no pad; "keyboard" -> keyboard map; otherwise an SDL GUID.
+- `controller_source_pressed_h` (L6522) — Stick→button (Digital D-Pad fold): per-axis deadzone.
+- `pad_from_keyboard` (L6548) — Keyboard -> PSX button word for 'player' (1 or 2), via the configurable keybinds.ini map (psx_keybinds).
+- `source_is_stick_axis` (L6566) — A left/right ANALOG-STICK axis source (LEFTX/LEFTY/RIGHTX/RIGHTY), as opposed to a trigger axis (L2/R2) or a button.
+- `controller_pad_buttons` (L6578) — Build the active-low PSX button word from a controller's input.ini map.
+- `axes_to_pad_pair` (L6625) — Radial deadzone: process a stick's X and Y together so the dead region is a small CIRCLE, not a per-axis square.
+- `pad_buttons_for` (L6634) — Buttons for a player's selected device (0xFFFF = none pressed).
+- `pad_sticks_for` (L6661) — Analog stick bytes (lx,ly,rx,ry) for a player; centred if no live source.
+- `controller_stick_active` (L6739) — Controller-policy facts exposed to trusted game-owned plugins.
+- `controller_mapped_dpad_active` (L6748) — True when the controller's mapped D-pad or stick is pressed beyond the deadzone.
+- `p1_valve_pad_input_held` (L6787) — True while any button of the given pad is down or a stick or trigger is past its threshold.
+- `steam_desktop_echo_guard` (L6799) — True while P1 is a physical Valve pad with input held or just released: keyboard and mouse input is then Steam's desktop-layout echo and is dropped.
+- `steam_desktop_echo_event` (L6815) — Event-level half of the guard: key and mouse-button presses that Steam synthesizes never reach the in-game menu (Escape) or the overlay.
+- `pad_sources_for` (L6820) — Works out which inputs drive one player's pad: the controller device and the keyboard bindings.
+- `controller_policy_stick_active` (L6847) — True when the controller policy sees the player's analog stick as active.
+- `controller_policy_dpad_active` (L6864) — True when the controller policy sees the player's D-pad as active.
+- `controller_policy_resolve_mode` (L6893) — Picks the pad mode a mod controller policy presents for a player, from the configured mode and the live input.
+- `controller_policy_resolve_override_mode` (L6930) — Picks the pad mode for a player under a mod override, from the buttons and the live stick and D-pad state.
+- `dev_any_input_enabled` (L6985) — Sample each player's live device state into the matching SIO pad slot.
+- `dev_all_controllers_buttons` (L7002) — Merge (active-low AND) the button words of every connected game controller.
+- `dev_any_controller_sticks` (L7027) — Fold the first live (non-neutral) left/right stick from ANY connected controller into st[] (lx,ly,rx,ry).
+- `savestate_input_guard_arm` (L7047) — Starts the save state input guard: resets the local mouse and blocks input for a short time after a save or load.
+- `any_controller_button_down` (L7054) — True when any connected game controller has a button pressed.
+- `savestate_resume_inputs_held` (L7070) — True when a key or controller button used to confirm the save state menu is still held.
+- `input_block_service` (L7085) — Once per frame, before shortcuts and pads are read: a block that ended lasts until no key or button is held.
+- `memcard_write_note` (L7093) — While the card's write to disk keeps failing, a note every 20 s.
+- `savestate_input_guard_active` (L7102) — True while the save state input guard blocks input after a save or load.
+- `restore_input_override_profile` (L7132) — Ends a debug input override for one slot and restores that slot's normal pad type and connection.
+- `apply_input_override_to_sio` (L7138) — Applies a debug input override word to the SIO pad when debug overrides are set.
+- `psx_mod_read_local_pad_sticks` (L7214) — Local host sticks for presentation-only mods (mod_plugins.h).
+- `host_pad_layer` (L7264) — Capture one SIO slot's PHYSICAL host pad into a netplay/local blob.
+- `host_layer_sdl_held` (L7293) — Converts a PSX button word into the SDL buttons it stands for, for the host layer.
+- `host_layer_release_claimed` (L7300) — Adds back the PSX bits of host buttons that a shortcut has claimed, so claimed buttons read as released.
+- `capture_host_layer_pad` (L7309) — Stage 1 for P1 while the host layer is armed: buttons less any claimed shortcut button; DualShock with the layer's sticks unless P1 is digital (host_view, the transform's host pad: the sticks in eithe
+- `capture_pad_slot_view` (L7332) — host_view: the port's host pad before presentation, for a title pad transform (PadExtHooks.host_pad): real sticks and buttons without the digital stick->D-pad fold, whatever the configured mode; type
+- `capture_pad_slot` (L7448) — Captures one port's pad into a netplay pad blob; the guarded flag is passed through to the view capture.
+- `capture_pad_slot_exclusive` (L7456) — Netplay-only capture: assigned PlayerInput for this slot only.
+- `apply_pad_slot_to_sio` (L7510) — Writes a captured netplay pad into its SIO port and records it for the self-check.
+- `netplay_sdl_start_held` (L7518) — Raw SDL Start face-button (ignores remaps) — pad-trace only.
+- `capture_local_human_pad` (L7534) — Local human pad for delay-sync: sample the host PlayerInput selected for this peer (see --net-input-player / auto), then recomp-net maps that blob onto local_slot (lobby seat → sim P1/P2/…).
+- `capture_override_pad` (L7604) — Build a netplay pad blob from a debug-server override without writing SIO.
+- `netplay_timing_on` (L7669) — True when PSX_NETPLAY_TIMING turns netplay timing diagnostics on; read once.
+- `netplay_note_present` (L7680) — During netplay, records the time since the previous present, for the present gap statistics.
+- `netplay_local_viewport_slot` (L7694) — The seat whose local viewport is shown in netplay, or -1 when the local viewport is off or the frame is not split.
+- `crop_present_to_netplay_local_viewport` (L7703) — Crops a presented frame in place to the netplay local viewport of this player's seat.
+- `netplay_game_local_view` (L7727) — Title-requested local view (psx_netplay_present_local_view): a seat rectangle of the display this peer presents alone, at 4:3.
+- `crop_present_to_game_local_view` (L7736) — Crop a staged ARGB frame (pitch src_w) to the scaled local-view rectangle in place; the result has pitch w * scale.
+- `netplay_present_gap_stats` (L7747) — Reports the 95th percentile and the largest gap between recent netplay presents.
+- `netplay_transform_local_pad` (L7774) — Netplay input transform ([[plugin]] netplay = "input"): this player's own title pad transform runs on its local pad before staging, so the transformed pad (buttons, sticks, presented type, NeGcon I/II
+- `netplay_admit_stall_ms` (L7826) — Admit-stall watchdog budget: PSX_NET_ADMIT_STALL_MS (default 20 s, at least 2 s).
+- `netplay_barrier_admit` (L7836) — Waits at the netplay admit barrier before the first frame; a queued quit event is drained first so it cannot end the session at once.
+- `pad_ext_guard_active` (L8115) — Main-thread implementation of the PadExtHooks seams (see pad_external_input.h for the resolution order and precedence rule).
+- `pad_ext_capture_local` (L8116) — Hook adapter: captures a port's local pad into a netplay pad blob.
+- `pad_ext_source_sample` (L8119) — Hook adapter: samples the mod controller source of a port.
+- `pad_ext_source_release` (L8122) — Hook adapter: when a source is detached, delivers one neutral frame for the port and returns it to its real SIO state.
+- `pad_ext_source_resolve` (L8133) — Hook adapter: builds the pad frame for a port from its mod source, keeping the latch bytes when the serial connection is gone.
+- `pad_ext_mouse_reset` (L8181) — Hook adapter: resets the local mouse policy.
+- `pad_ext_host_extras` (L8184) — Host extras of port s for the title transform: the assigned gamepad and its analog triggers (SDL 0..32767 -> 0..255, unthresholded).
+- `pad_ext_host_pad` (L8213) — (1) Host pad of port s before presentation, for the transform frame.
+- `pad_ext_pad_transform` (L8221) — Hook adapter: runs a mod's pad transform on one port's frame.
+- `pad_ext_mouse_fold` (L8226) — Hook adapter: folds the local mouse state into one port's pad.
+- `pad_ext_main_hooks` (L8230) — Builds the table of pad hook functions that the pad external input module calls.
+- `apply_input_override_port2` (L8248) — TCP port-2 injection (set_input/press "port":2): a digital pad plugged into port 2 for as long as a test drives it, so headless runs can reach and play two-player modes.
+- `controller_port_swap_available` (L8285) — Not in netplay (every peer keeps the plain layout), not with a multitap, not under the self-check input lock and not while a mod controller source owns port 1 or 2.
+- `controller_port_swap_sync` (L8291) — applies the port-1/2 swap to the SIO only while nothing else owns the ports
+- `sample_pad_into_sio` (L8295) — Samples the players' pads into the SIO ports each frame; a self-check fighter or an override can take over port 1.
+- `env_pad_hold_apply` (L8343) — Measurement aid, release builds included: PSX_HOLD_PADS="p1[,p2]" holds those raw pad words (active low, e.g.
+- `sample_headless_pad_into_sio` (L8362) — Headless version of the pad sampling: uses the self-check mash or an override instead of real controllers.
+- `netplay_hold_last_present_tick` (L8417) — §33/§35/§47: re-present last Live frame on a wall-clock cadence while guest sim is frozen (short resim) or TipHold invent-cap stall (admit spin).
+- `netplay_replay_catchup_should_live_present` (L8459) — §47/§51/§63 Layer 4: long Replay catch-up — wall-clock gate for a real VRAM present.
+- `host_stack_used` (L8505) — #include <intrin.h> /* __readgsqword — fiber TEB StackBase
+- `stack_profile_sample` (L8524) — Records one sample of the emulator's host stack use for the stack profile.
+- `stack_profile_json` (L8538) — JSON dump of the profile (callable from C: crash report + TCP command).
+- `present_ring_total` (L8564) — Returns how many presents have been recorded in the present ring.
+- `present_ring_get` (L8565) — Copies the present record with sequence number seq out of the ring; returns 0 when it is too old or not recorded yet.
+- `present_ring_commit` (L8574) — Commit this present's classification.
+- `load_transition_total` (L8605) — Returns how many load transitions have been recorded.
+- `load_transition_get` (L8608) — Copies the load transition record with sequence number seq into out; returns 0 when it is no longer in the ring.
+- `load_transition_note` (L8615) — Records a load transition whenever the read, load or turbo state changes.
+- `depth24_cutover_tick` (L8643) — Tick depth24 cutover state once per present.
+- `depth24_stage_scanout` (L8675) — Depth24 FMV: CRTC width stays full (e.g.
+- `normalize_hotkey_pad_binding` (L8718) — Keeps a hotkey pad binding when it is a valid button or combination; otherwise returns the fallback.
+- `p1_host_button_down` (L8739) — P1 host controller state for shortcut polling: the debug host layer while armed, else P1's assigned SDL gamepad.
+- `p1_host_axis_value` (L8756) — Returns one analog axis value of player 1's host pad, for shortcut polling.
+- `p1_host_present` (L8775) — True when player 1 has a host pad, from the debug host layer or an assigned controller.
+- `direct_shortcut_active` (L8784) — Whether the title's direct allowance for 'shortcut' is in force.
+- `hotkey_shortcut_down` (L8795) — Whether host shortcut 'shortcut' (PSX_ASSIST_BIND_*) bound to 'binding' is held.
+- `direct_shortcut_claim_update` (L8808) — Per frame, before P1 is sampled: the SDL buttons claimed by allowed direct shortcuts leave the guest pad (claimed, and through release once claimed while held).
+- `hotkey_pad_binding_slot` (L8827) — Returns the stored pad binding slot of a host shortcut, or NULL for an unknown shortcut.
+- `title_pad_default` (L8839) — A shortcut's pad binding before the player picks one: the title's direct button, else its Select combination unless the title turned those off.
+- `apply_title_direct_shortcut` (L8854) — game.toml [controller] direct_shortcut(_button): that shortcut's default becomes the one-button combination (saved settings still win) and the launcher captures it as one button.
+- `savestate_menu_sync_overlay` (L8890) — Gives the save state menu the window size, so its canvas follows the window's aspect.
+- `savestate_menu_close` (L8897) — Closes the save state menu and shows a short notice that it is closed.
+- `savestate_menu_toggle` (L8903) — Opens or closes the save state menu; the local mouse is reset, and nothing happens while rewind is open.
+- `savestate_menu_move` (L8922) — Moves the selected save state slot by delta, wrapping around the 12 slots.
+- `savestate_submit_slot` (L8931) — Saves to or loads from a slot when save states are on; returns 0 when they are off or the slot cannot be used.
+- `savestate_menu_submit` (L8964) — Runs the chosen save or load for the selected slot and closes the menu when that succeeds.
+- `savestate_menu_slot_from_key` (L8971) — Maps a number key (1 to 9, then 0) to a save state slot index; returns -1 for any other key.
+- `savestate_menu_handle_key` (L8983) — Handles a key press in the save state menu: moves the selection, picks a slot, or closes the menu. Repeated keys are ignored.
+- `savestate_menu_poll_nav` (L9013) — Each frame, reads the controller and keyboard to move, save, load or cancel in the save state menu, repeating held directions.
+- `rewind_toggle_buttons_down` (L9079) — True while the rewind shortcut's controller buttons are held.
+- `rewind_poll_toggle_buttons` (L9083) — Each frame, opens the rewind view when its controller shortcut is newly pressed and rewind is not already open.
+- `savestate_menu_poll_toggle_buttons` (L9093) — Each frame, opens the save state menu when its controller shortcut is newly pressed, unless rewind is open.
+- `fast_forward_toggle_flip` (L9107) — Switches manual fast-forward on or off and shows a notice; it stays off while the title blocks fast-forward.
+- `fast_forward_toggle_poll_buttons` (L9127) — Each frame, flips fast-forward when its controller shortcut is newly pressed.
+- `rewind_poll_nav` (L9135) — Each frame, reads the arrow keys to move through the rewind view.
+- `rewind_pause_present` (L9186) — Presents the frame shown in the rewind view while the game stays paused.
+- `rewind_host_pause_loop` (L9210) — Freeze guest in vblank present while the rewind filmstrip is open.
+- `host_pause_event` (L9275) — Host pause (host_overlay.h, P1).
+- `host_pause_loop` (L9280) — Freezes the game in the host pause menu: presents the paused picture and reads input until the player resumes.
+- `psx_debug_push_host_key` (L9325) — Debug: inject a host key / gamepad button as an SDL event, so scripted runs can drive host UI (the overlay) through the real event path.
+- `psx_debug_push_host_mouse_ex` (L9348) — Debug: inject mouse input at (x, y) in window points: a move there, then a wheel step (wheel != 0) or, by action, a click (0), press (1), release (2) or nothing more (3) of 'button' (SDL_BUTTON_LEFT/M
+- `psx_debug_push_host_mouse` (L9376) — Debug entry point: injects a mouse move to x, y and a wheel step of the given size; returns the result of the extended call.
+- `host_pause_refuse_netplay` (L9380) — Returns 1 when the host pause must be refused because netplay is running, else 0.
+- `savestate_menu_host_pause_loop` (L9383) — Freeze guest in vblank present while the save-state slot menu is open.
+- `title_page_close` (L9457) — Closes the title's page and clears its input and redraw hooks.
+- `psx_mod_open_title_page` (L9468) — Opens a title page over the game when no save state menu, rewind or netplay is active; returns 0 when it cannot open.
+- `psx_mod_title_page_open` (L9483) — Returns 1 while a title page is open, else 0.
+- `psx_mod_title_page_run_game` (L9484) — Called right before psx_mod_open_title_page: that page opens over the running game instead of pausing it.
+- `psx_bug_report_close_page` (L9486) — The bug report's form closed outside the page's input (debug server).
+- `psx_mod_title_page_redraw` (L9487) — Redraws the title page's canvas now.
+- `psx_mod_set_title_hud` (L9488) — A title's HUD over the running game (e.g.
+- `psx_mod_title_hud_redraw` (L9489) — Redraws the title's HUD canvas now.
+- `psx_mod_set_title_toast` (L9490) — A title's notices (toasts) over everything: the same kind of canvas, drawn after every effect and over the save state menu, a page and the HUD too (blended over them), so a notice shows whatever is op
+- `psx_mod_title_toast_redraw` (L9491) — Redraws the title's notice canvas now.
+- `psx_mod_set_osd_handler` (L9492) — Sets the handler that receives the host's on-screen notices for the title.
+- `psx_mod_set_title_canvas_scale` (L9493) — The title canvases (save state menu renderer, page, HUD, notices) at 'scale' x their size: 240 x scale lines, as wide as the window's aspect gives (320..1024 x scale columns).
+- `psx_mod_title_canvas_scale` (L9494) — Returns the current scale of the title canvases.
+- `psx_mod_set_perf_handler` (L9495) — Sets the handler that receives the performance figures; with telemetry on, the status text is cleared so the next figures go to the new owner.
+- `psx_mod_set_volume_handler` (L9500) — Sets the handler the host calls for the volume control.
+- `psx_mod_host_pad_kind` (L9501) — Returns the kind of host pad (Xbox, PlayStation or generic); the PSX_PAD_KIND variable can override it.
+- `psx_mod_request_screenshot` (L9539) — Save the next presented picture (with the OSD, a page or HUD, as shown) as a PNG at path; 0 when the backend cannot read it back (Vulkan, headless).
+- `psx_mod_set_pointer_image` (L9540) — A title's mouse pointer (OpenGL): 'argb' (straight alpha, at most 64 x 64, copied) is drawn last at every swap -- over every effect, the OSD, the save state menu, pages, HUD and notices -- each of its
+- `psx_mod_set_pointer` (L9543) — Shows or hides the title's mouse pointer and places it at x and y.
+- `psx_mod_set_pointer_scale` (L9546) — The pointer's size: each image pixel is 'scale' game pixels (1, the default, one; 0.5 half as big; whole screen pixels per image pixel once that is 1 or more).
+- `psx_mod_window_to_display` (L9549) — Window coordinates (as SDL's mouse events give them) to the display pixels of the last game picture presented (0..display width x 0..height; a native-wide picture's margins fall below 0 and past the w
+- `psx_mod_savestate_menu_command` (L9552) — Runs a command (op) on the open save state menu for a slot, such as closing it; returns 0 when the menu is not open.
+- `psx_mod_savestate_menu_set_buttons` (L9566) — The controller's buttons in the save state menu, as SDL gamepad buttons: for a title whose confirm is not the south button, or whose player moved it.
+- `psx_mod_savestate_menu_selected` (L9571) — The save state menu's selected slot while it is open, else -1.
+- `title_page_buttons` (L9576) — P1's controller as PSX_MOD_PAGE_* bits (the debug host layer too).
+- `title_page_running_service` (L9601) — One frame of a page over the running game: the host's buttons, with the pause loop's held-at-opening and repeat rules.
+- `title_page_service` (L9625) — Each frame, runs the open title page: over the running game, or through the host pause loop while the game is paused.
+- `title_page_host_pause_loop` (L9631) — Holds the game paused while a title page is open, reading the host controller for page navigation.
+- `controller_port_swap_toggle` (L9731) — Ctrl+F6: move controller 1 to console Port 2, or back.
+- `headless_present_image_ring_capture` (L9752) — Headless has no present surface, but automated A/B runs still need the frame-indexed record of what a windowed build would show: the displayed band of the native-wide surface on a wide game frame, oth
+- `host_player_input_event` (L9825) — Handles a keyboard, mouse or controller event for player 1 and returns true when the event was used.
+- `disc_tray_toast` (L9843) — What the player sees after a lid cycle they (or the title) asked for.
+- `md_registry_path` (L9879) — Path of the multi-disc save registry (discos.ini) in the memory-card directory.
+- `md_card_key` (L9885) — A card's registry key: its file relative to the memory-card directory, so moving the whole directory keeps the records.
+- `md_see_card` (L9893) — Tell the registry what is in slot 'c' now (nothing while a slot image is mounted over the player's card, or the slot is empty).
+- `md_record` (L9909) — The game finished writing card 'c': the saves it changed were made on the disc in the drive now.
+- `multidisc_poll` (L9918) — Once per VBlank on the emulation thread, next to disc_request_poll.
+- `multidisc_session_open` (L9954) — At each session start, after the cards are loaded: open the registry and take the cards as they are now as the baseline.
+- `multidisc_boot_disc` (L9978) — Disc of this game's newest save, 0 when there is none: the card registry (its record time) against the savestates (file time; the disc is in the file name).
+- `md_list_tree` (L10029) — The discs of a set may be swapped without the lid only when the guest cannot tell: same region, each disc's own serial, and every file two discs both carry at one path sits at the same LBA with the sa
+- `multidisc_layout_matches` (L10041) — True when the discs of a set share region, serials and file LBAs, so a quiet swap is safe.
+- `disc_request_poll` (L10068) — game.toml [[game.disc_requests]]: once per VBlank, on the emulation thread, put in the disc the title is asking for.
+- `drain_host_events` (L10075) — Handles every pending SDL event, dropping the ones a plugin's input block holds back.
+- `local_mouse_live` (L10258) — True when the local mouse may drive the game this frame, given the debug pad override word.
+- `sdl_vblank_present_body` (L10278) — Body of one VBlank present: finishes the frame's presentation and returns the netplay epilogue for the caller.
+- `render_thread_vblank` (L11637) — Render thread: start once, then close every frame (after its present, before pacing, so the render thread draws while the guest waits).
+- `dynres_requested` (L11683) — The dynamic resolution setting in force: the environment value when set, else the saved setting.
+- `dynres_min_value` (L11687) — The lowest dynamic resolution scale in force: the environment value when set, else the saved minimum.
+- `dynres_setup` (L11694) — After GL context init: the ceiling is what the backend allocated, the floor the configured minimum as a scale (never above the ceiling).
+- `psx_input_pad_shortcut_get` (L11740) — ---- psx_input_config.h: controller shortcut bindings ([hotkeys] *_pad) ----
+- `psx_input_pad_shortcut_set` (L11745) — Sets the controller binding of a host shortcut; returns 0 for an unknown shortcut or an invalid binding.
+- `psx_input_pad_shortcuts_save` (L11752) — Write the four bindings to settings.toml [hotkeys].
+- `psx_input_host_keys_save` (L11764) — static std::string g_host_keymap_path; /* the config.ini [KeyMap] came from
+- `psx_input_host_pad_button` (L11769) — ---- psx_input_config.h: host actions for a title's own shortcuts ---------
+- `psx_input_host_action` (L11773) — Runs a host action for a title's own shortcut, such as opening the save state menu; returns 0 when refused.
+- `psx_input_savestate_submit` (L11787) — Save to / load from user slot 0..SAVESTATE_SLOTS-1 as the save state menu does: refused (with an OSD note) where the menu would refuse; the result comes later through the usual notification.
+- `psx_input_set_player_savestates` (L11792) — The player's save states on (1, the default) or off (0), e.g.
+- `psx_input_player_savestates` (L11797) — Returns 1 when player save states are on, else 0.
+- `psx_video_current` (L11799) — Fills the video settings struct with the current fullscreen, scale and filter settings.
+- `psx_video_apply_live` (L11819) — Runtime side (main.cpp).
+- `debug_toggles_on` (L11913) — True when debug toggle keys are on: from the PSX_DEBUG_TOGGLES variable, else the saved setting.
+- `dbg_texfilter_name` (L11919) — Returns the name of a texture filter number, for debug output.
+- `debug_toggle_summary` (L11922) — Writes a one-line summary of the debug toggles and the current scale, dynamic resolution and widescreen state into buf.
+- `debug_toggle_key` (L11940) — Applies the debug toggle bound to a key and writes a short message into out; returns nonzero when the key was a toggle.
+- `psx_debug_toggle_key` (L12030) — Debug server: simulate a toggle key ({"cmd":"debug_key","key":"1"}).
+- `dynres_apply_level` (L12045) — Sets the dynamic resolution to a level, changing the renderer scale only when the level differs from the current one.
+- `dynres_tick_rt` (L12067) — Render-thread mode: one sample per guest VBlank from what the render thread measured since the last one (its frames' costs arrive a few frames late) and the time the emulation thread spent blocked on
+- `dynres_tick` (L12149) — One guest VBlank, after its present.
+- `psx_dynres_summary` (L12286) — Debug server (dynres, dynres_force, video_info).
+- `psx_dynres_force` (L12295) — Forces the dynamic resolution to a scale for debugging; returns the level set, or -1 when dynamic resolution is off.
+- `psx_dynres_status_json` (L12303) — Writes the dynamic resolution status as JSON into out, from the render-thread or control state.
+- `sdl_vblank_present` (L12383) — Presents one VBlank: marks the performance meter's VBlank boundary, then runs the VBlank epilogue as its own section.
+- `sdl_vblank_present_` (L12391) — Runs the body of a VBlank present: syncs the guest cadence, presents the frame, and sets the turbo draw-skip state for the next frame.
+- `netplay_expect_for_disc` (L12440) — The netplay mount policy for ONE image.
+- `gcs_gate_read_ram` (L18342) — Reads a span of guest RAM at phys for the gate check; returns 0 when RAM is not available.
+- `mh_quality_live_rows` (L18396) — std::string g_ovl_q_summary, g_ovl_q_reason; /* fixed at menu setup
+- `mh_refresh_snapshot` (L18414) — Refreshes the overlay menu's snapshot of the current video settings and netplay state.
+- `mh_netplay_active` (L18433) — Returns 1 when netplay is active as the overlay menu last saw it, else 0.
+- `ovl_open` (L18444) — True when the overlay menu is open.
+- `mh_set_paused` (L18446) — Asks for the game to pause or resume from the overlay menu; pausing is refused during netplay and then returns 0.
+- `mh_video_get` (L18451) — Copies the current video settings, as the overlay menu sees them, into out.
+- `mh_restart_bits` (L18456) — Works out which restart groups a video settings change touches, returned as bits.
+- `mh_video_apply` (L18474) — Applies a video settings change from the overlay menu and returns the restart bits it needs.
+- `mh_mod_set` (L18489) — The provider never touches the mod catalogue itself (it may run on the GL thread): every change is posted here, recorded in the catalogue and saved to mods/state.toml on the main thread, and handed to
+- `mh_reload_bindings` (L18496) — Asks the main thread to reload the key bindings after an overlay menu change.
+- `mh_request_exit` (L18497) — Asks the program to exit from the overlay menu, quitting or relaunching; an unknown value means quit.
+- `mh_disc_count` (L18511) — Returns how many discs the disc tray can switch between.
+- `mh_disc_mounted` (L18512) — Returns the number of the disc currently in the tray.
+- `mh_disc_path` (L18513) — Returns the file path of disc number n in the set.
+- `disc_cycle_now` (L18514) — Switches the tray to disc n from the overlay menu and returns the tray result code.
+- `mh_disc_insert` (L18526) — Requests that disc n be inserted; returns -1 for a bad number, 3 during netplay, otherwise the request result.
+- `ovl_video_from` (L18537) — Builds the video settings to apply from the launcher settings, keeping the fields the menu does not show.
+- `mh_launcher_settings_get` (L18555) — Fills the launcher settings with the current video settings.
+- `mh_launcher_settings_apply` (L18594) — Applies the launcher's settings as a video change and returns the restart bits it needs.
+- `mh_quality_redetect` (L18605) — Returns the graphics quality preset detected for this machine.
+- `mh_launcher_game_info` (L18607) — Fills the launcher's game info for this title, including its profile and quality settings.
+- `ovl_sink` (L18664) — Passes an overlay input event to the overlay's event handler; returns 0 when no overlay is loaded.
+- `ovl_draw` (L18665) — Asks the overlay to draw itself at the window size w by h.
+- `recomp_overlay_setup` (L18676) — Sets up the overlay menu on the main thread once per GL context: the preset strings and the display its preset rows use.
+- `psx_debug_menu_host_json` (L18723) — Debug server: menu host state (provider, open, pause, capture, snapshot).
+- `recomp_overlay_detach` (L18742) — Before the GL context goes away (session teardown), with it current: the draw hook is removed first (it waits for an in-flight draw), then the provider frees its GL objects.
+- `host_pause_service` (L18754) — Each frame, while the host pause is on, refreshes the menu snapshot and sets the UI capture state.
+- `main` (L18907) — Program entry point: sets up the runtime from the command line, runs the emulation loop and returns the exit code.
 
 ### runtime/src/mdec.c
 
@@ -8202,42 +8205,43 @@ SDL haptic backend that plays force feedback effects for the JogCon controller.
 
 Loads, saves and resolves the keyboard-to-pad bindings in keybinds.ini and builds the PSX pad word.
 
-- `psx_keybinds_set_session_player` (L86) — Trusted title mod's temporary sampling profile.
-- `psx_keybinds_clear_session_players` (L92) — Clears all session sampling profiles so every player falls back to the normal bindings.
-- `trim` (L133) — Trims leading and trailing whitespace from a string in place.
-- `name_to_scancode` (L141) — Turns a key name from the INI file into an SDL scancode, accepting mouse button names; unknown names give unknown.
-- `scancode_to_name` (L174) — Returns the INI name for a scancode, including mouse buttons; returns None for an unknown key.
-- `derive_ini_path` (L191) — Resolve keybinds.ini alongside exe_path.
-- `write_player_section` (L225) — Writes one player's primary and alternate bindings as an INI section.
-- `write_ini` (L241) — Writes the whole keybinds.ini file: a header comment and a section for every player.
-- `player_all_unbound` (L272) — Returns 1 when none of a player's primary bindings is set.
-- `promote_empty_players` (L282) — Older keybinds.ini left P2+ fully unbound.
-- `load_ini` (L289) — Reads keybinds.ini and applies its player sections to the bindings.
-- `psx_keybinds_init` (L339) — Initialize from <exe_dir>/keybinds.ini.
-- `psx_keybinds_get` (L346) — Read-only view of the current bindings.
-- `player_binds_c` (L348) — Returns a read-only pointer to a player's primary bindings, using player 1 for an invalid number.
-- `player_binds` (L352) — Returns a writable pointer to a player's primary bindings, using player 1 for an invalid number.
-- `psx_keybinds_suppress_control` (L362) — Runtime-owned host controls consumed by optional local input capture.
-- `psx_keybinds_release_control` (L367) — Clears the runtime suppression on one scancode for a player, so the game sees that key again.
-- `psx_keybinds_control_suppressed` (L372) — Returns 1 if the scancode is currently suppressed for this player.
-- `psx_keybinds_host_keys` (L376) — Host hotkey polling gets a keyboard view excluding consumed P1 sources.
-- `held_sc` (L383) — Returns whether a scancode is held, reading mouse buttons from the mouse state and keys from the keyboard array.
-- `held` (L402) — Is the input at button-def index i held for this player, via either its primary or its alternate binding?
-- `psx_keybinds_pad_word` (L415) — Build the 16-bit ACTIVE-LOW PSX button word for 'player' from the SDL keyboard state (bits per the standard PSX pad word; unbound inputs never assert).
-- `psx_keybinds_sticks` (L426) — Fill analog-stick bytes (0x80 centred): out[0]=LX, out[1]=LY, out[2]=RX, out[3]=RY, from the player's stick-direction binds.
-- `psx_keybinds_dpad_active` (L439) — True if any of the player's D-pad direction binds is currently held (used by the hybrid pad-mode auto-switch: a D-pad press flips the pad to digital).
-- `psx_keybinds_button_count` (L448) — ── Rebind API (launcher Controls page) ──────────────────────────────────── Buttons are indexed 0..PSX_KB_COUNT-1 (see PsxKeybindButton).
-- `psx_keybinds_button_name` (L450) — Returns the internal name of a button index, such as up, or a question mark when out of range.
-- `psx_keybinds_button_label` (L454) — Returns the display label of a button index, or a question mark when out of range.
-- `psx_keybinds_get_button` (L459) — const char *psx_keybinds_button_name(int button); /* "up".."rs_right" const char *psx_keybinds_button_label(int button); /* pretty, e.g.
-- `dpad_stick_pair` (L469) — A key drives ONE input per player: clear it from every other primary and alternate slot before it lands, or one press asserts two buttons.
-- `take_key` (L474) — Clears a key from every other binding slot of the player so one key drives only one input.
-- `psx_keybinds_set_button` (L486) — Binds a scancode to a player's primary slot for a button, clearing that key from other slots first.
-- `player_alt_binds` (L493) — Returns a writable pointer to a player's alternate bindings, using player 1 for an invalid number.
-- `psx_keybinds_get_button_alt` (L499) — Alternate (secondary) binding per control: both the primary and the alt assert the input (e.g.
-- `psx_keybinds_set_button_alt` (L504) — Binds a scancode to a player's alternate slot for a button, clearing that key from other slots first.
-- `psx_keybinds_reset_player` (L510) — Reset one player's bindings to the shared built-in primary defaults and clear that player's alternate bindings.
-- `psx_keybinds_save` (L516) — Persist the current bindings to keybinds.ini (path resolved by psx_keybinds_init; call that first).
+- `psx_keybinds_set_session_player` (L93) — Trusted title mod's temporary sampling profile.
+- `psx_keybinds_clear_session_players` (L99) — Clears all session sampling profiles so every player falls back to the normal bindings.
+- `trim` (L140) — Trims leading and trailing whitespace from a string in place.
+- `name_to_scancode` (L148) — Turns a key name from the INI file into an SDL scancode, accepting mouse button names; unknown names give unknown.
+- `scancode_to_name` (L181) — Returns the INI name for a scancode, including mouse buttons; returns None for an unknown key.
+- `derive_ini_path` (L198) — Resolve keybinds.ini alongside exe_path.
+- `write_player_section` (L232) — Writes one player's primary and alternate bindings as an INI section.
+- `replace_file` (L250) — Puts the written, closed tmp in place of path in one step, so a crash or a full disk mid-write leaves the old file whole.
+- `write_ini` (L259) — Writes the whole keybinds.ini file: a header comment and a section for every player.
+- `player_all_unbound` (L294) — Returns 1 when none of a player's primary bindings is set.
+- `promote_empty_players` (L304) — Older keybinds.ini left P2+ fully unbound.
+- `load_ini` (L311) — Reads keybinds.ini and applies its player sections to the bindings.
+- `psx_keybinds_init` (L365) — Initialize from <exe_dir>/keybinds.ini.
+- `psx_keybinds_get` (L372) — Read-only view of the current bindings.
+- `player_binds_c` (L374) — Returns a read-only pointer to a player's primary bindings, using player 1 for an invalid number.
+- `player_binds` (L378) — Returns a writable pointer to a player's primary bindings, using player 1 for an invalid number.
+- `psx_keybinds_suppress_control` (L388) — Runtime-owned host controls consumed by optional local input capture.
+- `psx_keybinds_release_control` (L393) — Clears the runtime suppression on one scancode for a player, so the game sees that key again.
+- `psx_keybinds_control_suppressed` (L398) — Returns 1 if the scancode is currently suppressed for this player.
+- `psx_keybinds_host_keys` (L402) — Host hotkey polling gets a keyboard view excluding consumed P1 sources.
+- `held_sc` (L409) — Returns whether a scancode is held, reading mouse buttons from the mouse state and keys from the keyboard array.
+- `held` (L428) — Is the input at button-def index i held for this player, via either its primary or its alternate binding?
+- `psx_keybinds_pad_word` (L441) — Build the 16-bit ACTIVE-LOW PSX button word for 'player' from the SDL keyboard state (bits per the standard PSX pad word; unbound inputs never assert).
+- `psx_keybinds_sticks` (L452) — Fill analog-stick bytes (0x80 centred): out[0]=LX, out[1]=LY, out[2]=RX, out[3]=RY, from the player's stick-direction binds.
+- `psx_keybinds_dpad_active` (L465) — True if any of the player's D-pad direction binds is currently held (used by the hybrid pad-mode auto-switch: a D-pad press flips the pad to digital).
+- `psx_keybinds_button_count` (L474) — ── Rebind API (launcher Controls page) ──────────────────────────────────── Buttons are indexed 0..PSX_KB_COUNT-1 (see PsxKeybindButton).
+- `psx_keybinds_button_name` (L476) — Returns the internal name of a button index, such as up, or a question mark when out of range.
+- `psx_keybinds_button_label` (L480) — Returns the display label of a button index, or a question mark when out of range.
+- `psx_keybinds_get_button` (L485) — const char *psx_keybinds_button_name(int button); /* "up".."rs_right" const char *psx_keybinds_button_label(int button); /* pretty, e.g.
+- `dpad_stick_pair` (L495) — A key drives ONE input per player: clear it from every other primary and alternate slot before it lands, or one press asserts two buttons.
+- `take_key` (L500) — Clears a key from every other binding slot of the player so one key drives only one input.
+- `psx_keybinds_set_button` (L512) — Binds a scancode to a player's primary slot for a button, clearing that key from other slots first.
+- `player_alt_binds` (L519) — Returns a writable pointer to a player's alternate bindings, using player 1 for an invalid number.
+- `psx_keybinds_get_button_alt` (L525) — Alternate (secondary) binding per control: both the primary and the alt assert the input (e.g.
+- `psx_keybinds_set_button_alt` (L530) — Binds a scancode to a player's alternate slot for a button, clearing that key from other slots first.
+- `psx_keybinds_reset_player` (L536) — Reset one player's bindings to the shared built-in primary defaults and clear that player's alternate bindings.
+- `psx_keybinds_save` (L542) — Persist the current bindings to keybinds.ini (path resolved by psx_keybinds_init; call that first).
 
 ### runtime/src/psx_lobby_client.c
 

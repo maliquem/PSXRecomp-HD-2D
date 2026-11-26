@@ -330,14 +330,22 @@ fn to_render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
 }
 
 /// Feeds the gamepad thread's inputs to the view, only while the window has
-/// focus (SDL reads the pad in the background too).
-pub fn listen_pad(mut rx: futures::channel::mpsc::UnboundedReceiver<Nav>, window: &Window, cx: &mut Context<LauncherView>) {
+/// focus (SDL reads the pad in the background too). While a face button row
+/// waits for a press, the pad's buttons go to it instead.
+pub fn listen_pad(mut rx: futures::channel::mpsc::UnboundedReceiver<crate::pad::PadInput>, window: &Window, cx: &mut Context<LauncherView>) {
     use futures::StreamExt;
     cx.spawn_in(window, async move |this, cx| {
-        while let Some(input) = rx.next().await {
+        while let Some((input, button)) = rx.next().await {
             let alive = this.update_in(cx, |view, window, cx| {
-                if window.is_window_active() {
+                if !window.is_window_active() {
+                } else if view.face_capturing() {
+                    if let Some(button) = button {
+                        view.pad_button(button, cx);
+                    }
+                } else if let Some(input) = input {
                     view.nav(input, cx);
+                } else if button.is_none() {
+                    cx.notify(); // a controller came or went
                 }
             });
             if alive.is_err() {

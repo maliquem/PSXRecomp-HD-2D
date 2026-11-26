@@ -110,8 +110,10 @@ fn text(p: *const c_char) -> String {
 }
 
 /// Runs `f` with `dir` as the current directory (the games' C opens their
-/// file by name), then goes back.
+/// file by name), then goes back. One at a time: the directory is the process's.
 pub(crate) fn in_dir<T>(dir: &Path, f: impl FnOnce() -> T) -> std::io::Result<T> {
+    static CWD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let before = std::env::current_dir()?;
     std::env::set_current_dir(dir)?;
     let out = f();

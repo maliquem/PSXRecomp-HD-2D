@@ -138,3 +138,13 @@ same = ["START", "SELECT", "L1 / R1", "L1", "R1", "L2", "R2", "L3", "R3", "L3 / 
 "Small" = "Pequeno"
 "Medium" = "Médio"
 "Large" = "Grande"
+"With the mouse on:" = "Com o mouse ligado:"
+"Point at an option and click to choose it." = "Aponte para uma opção e clique para escolher."
+"The other button goes back (cancel)." = "O outro botão volta (cancela)."
+"The wheel scrolls lists and turns pages." = "A roda rola as listas e vira as páginas."
+"In the field the wheel turns the camera." = "No campo, a roda gira a câmera."
+"The pointer hides when you use the pad or the keys." = "O ponteiro some quando você usa o controle ou as teclas."
+"none" = "nenhuma"
+
+[templates]
+"Not on a shortcut: {}" = "Fora dos atalhos: {}"

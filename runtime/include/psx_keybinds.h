@@ -123,8 +123,9 @@ void         psx_keybinds_set_button_alt(int player, int button, SDL_Scancode sc
  * clear that player's alternate bindings. */
 void         psx_keybinds_reset_player(int player);
 /* Persist the current bindings to keybinds.ini (path resolved by
- * psx_keybinds_init; call that first). */
-void         psx_keybinds_save(void);
+ * psx_keybinds_init; call that first). 1 written; 0 on failure, the old file
+ * kept whole (written to keybinds.ini.tmp, then put in its place). */
+int          psx_keybinds_save(void);
 
 #ifdef __cplusplus
 }

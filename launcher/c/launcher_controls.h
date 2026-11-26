@@ -44,13 +44,14 @@ const char *lc_row_value(int tab, int r, int v);
 int lc_row_get(int tab, int r);
 int lc_row_set(int tab, int r, int v);     /* clamped; returns LC_* */
 const char *lc_row_off(int tab, int r);     /* why the row does nothing now, or NULL */
+/* A note under the tab's help, lines split by '\n' ("Not on a shortcut: Item,
+ * Run"), or NULL. */
+const char *lc_tab_note(int tab);
 
 /* Keys: an SDL scancode (0 none) and Ctrl/Alt/Shift (SDL_KMOD_* bits). */
 int lc_key_get(int tab, int r, int *mods);
 int lc_key_set(int tab, int r, int scancode, int mods);   /* returns LC_* */
 int lc_key_mods(int tab, int r);            /* 1: Ctrl/Alt/Shift held with the key count */
-/* Another row of the tab with the same key and mods, or -1. */
-int lc_key_conflict(int tab, int r);
 /* 1 when setting r's key takes it off other by itself (two of the
  * framework's pad keys): the choice is Move, not Use for both. */
 int lc_key_takes(int tab, int r, int other);
@@ -72,6 +73,11 @@ int lc_save(void);   /* 1 written (or nothing to write) */
  * button f now. */
 void lc_faces_from_sources(const char *const src[4]);
 const char *lc_face_place(int f);
+/* A controller button pressed for LC_FACE row r (launcher.toml
+ * features.pad_capture): button, input.ini's name of a face button ("a" "b"
+ * "x" "y"), takes the row's job, and the row's button the job it had (the
+ * game's swap). Returns LC_FACES; 0 when button is not one of the four. */
+int lc_face_press(int tab, int r, const char *button);
 
 #ifdef __cplusplus
 }

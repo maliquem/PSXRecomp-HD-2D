@@ -776,11 +776,13 @@ impl LauncherView {
                 }
             }
             10 => self.flow.launching = true,
-            11 | 12 => {
+            11..=13 => {
                 self.screen = Screen::Controls;
                 self.settings_enter();
                 if n == 12 {
                     self.show_key_clash();
+                } else if n == 13 {
+                    self.show_face_capture();
                 }
             }
             _ => {}

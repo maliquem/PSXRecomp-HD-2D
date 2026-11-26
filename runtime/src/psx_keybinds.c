@@ -8,6 +8,13 @@
  */
 #include "psx_keybinds.h"   /* pulls in psx_sdl.h (SDL2/SDL3 shim) */
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -238,9 +245,22 @@ static void write_player_section(FILE *f, const char *section,
     fprintf(f, "\n");
 }
 
-static void write_ini(const char *path) {
-    FILE *f = fopen(path, "w");
-    if (!f) return;
+/* Puts the written, closed tmp in place of path in one step, so a crash or a
+ * full disk mid-write leaves the old file whole. */
+static int replace_file(const char *tmp, const char *path) {
+#ifdef _WIN32
+    return MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    return rename(tmp, path) == 0;
+#endif
+}
+
+/* 1 written; 0 when the file could not be written (the old one is kept). */
+static int write_ini(const char *path) {
+    char tmp[sizeof s_ini_path + 8];
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return 0;
+    FILE *f = fopen(tmp, "w");
+    if (!f) return 0;
     fprintf(f,
         "# PSXRecomp Keyboard Keybinds (keyboard -> DualShock).\n"
         "# Edit values and restart, or rebind live in the launcher's Controls page.\n"
@@ -265,8 +285,10 @@ static void write_ini(const char *path) {
         write_player_section(f, section, &s_binds.player[p],
                              &s_alt_binds.player[p]);
     }
-    fclose(f);
+    const int ok = !ferror(f) & (fclose(f) == 0) && replace_file(tmp, path);
+    if (!ok) { remove(tmp); return 0; }
     printf("[Keybinds] Wrote %s\n", path);
+    return 1;
 }
 
 static int player_all_unbound(const PsxPlayerBinds *pb) {
@@ -289,6 +311,10 @@ static void promote_empty_players(void) {
 static void load_ini(const char *path) {
     FILE *f = fopen(path, "r");
     if (!f) return;
+    /* a second load (the launcher's Controls opened again) starts from the
+     * defaults too, so a line taken out of the file is not kept from before */
+    s_binds = s_default_binds;
+    memset(&s_alt_binds, 0, sizeof s_alt_binds);
     PsxPlayerBinds *current = NULL, *current_alt = NULL;
     char line[256];
     while (fgets(line, sizeof(line), f)) {
@@ -513,7 +539,7 @@ void psx_keybinds_reset_player(int player) {
     memset(player_alt_binds(player), 0, sizeof(PsxPlayerBinds)); /* alts: unbound */
 }
 
-void psx_keybinds_save(void) {
+int psx_keybinds_save(void) {
     if (!s_ini_path[0]) strcpy(s_ini_path, "keybinds.ini");
-    write_ini(s_ini_path);
+    return write_ini(s_ini_path);
 }

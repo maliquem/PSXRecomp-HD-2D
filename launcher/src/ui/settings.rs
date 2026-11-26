@@ -58,6 +58,8 @@ pub struct SettingsState {
     /// The Controls row waiting for a key, and the modifiers held meanwhile.
     capture: Option<usize>,
     held: Modifiers,
+    /// The face button row waiting for a controller button.
+    face_capture: Option<usize>,
 }
 
 struct Row {
@@ -87,7 +89,7 @@ impl Row {
 
 impl SettingsState {
     pub fn new() -> Self {
-        SettingsState { tab: 0, focus: 0, opts: Options::new(), loaded: Loaded::NoFile, vulkan: true, hdr: false, custom: None, scroll: ScrollHandle::new(), ctl_tab: 0, ctl: Controls::new(), capture: None, held: Modifiers::default() }
+        SettingsState { tab: 0, focus: 0, opts: Options::new(), loaded: Loaded::NoFile, vulkan: true, hdr: false, custom: None, scroll: ScrollHandle::new(), ctl_tab: 0, ctl: Controls::new(), capture: None, held: Modifiers::default(), face_capture: None }
     }
 }
 
@@ -110,6 +112,31 @@ fn why_text(t: &Text, why: Why) -> &'static str {
     }
 }
 
+/// What a key pressed while a row waits does.
+#[derive(Debug, PartialEq)]
+enum Caught {
+    Cancel,
+    Wait,
+    Key(i32, i32),
+}
+
+/// bof4_controls.c capture_poll's rules: Esc cancels, Backspace / Delete leave
+/// no key, a hotkey row (`hot`) waits past a modifier alone and takes the
+/// Ctrl / Alt / Shift held with its key; the other rows take no modifiers.
+fn caught(sc: i32, hot: bool, m: Modifiers) -> Caught {
+    match sc {
+        41 => Caught::Cancel,
+        0 => Caught::Wait,
+        224..=231 if hot => Caught::Wait,
+        42 | 76 => Caught::Key(0, 0),
+        _ if hot => Caught::Key(
+            sc,
+            (if m.control { controls::MOD_CTRL } else { 0 }) | (if m.alt { controls::MOD_ALT } else { 0 }) | (if m.shift { controls::MOD_SHIFT } else { 0 }),
+        ),
+        _ => Caught::Key(sc, 0),
+    }
+}
+
 /// The profile row's values: the profiles, then Custom (0) last.
 fn profile_order(count: i32) -> Vec<i32> {
     (1..count).chain([0]).collect()
@@ -121,6 +148,7 @@ impl LauncherView {
         let dir = self.flow.player.udir.clone();
         let s = &mut self.settings;
         s.capture = None;
+        s.face_capture = None;
         if self.screen == Screen::Controls {
             s.ctl.load(&dir);
             s.ctl_tab = s.ctl_tab.min(s.ctl.tabs().saturating_sub(1));
@@ -285,6 +313,7 @@ impl LauncherView {
         let pt = self.lang() == Lang::Pt;
         let kind = c.kind(tab, r);
         let (value, index, count) = match kind {
+            controls::Kind::Face if self.settings.face_capture == Some(r) => (self.text().press_button.to_owned(), 0, 1),
             controls::Kind::Choice | controls::Kind::Face => {
                 let n = c.values(tab, r).max(1);
                 let v = c.get(tab, r).min(n - 1);
@@ -313,7 +342,7 @@ impl LauncherView {
             value: value.into(),
             index,
             count,
-            wraps: count == 2,
+            wraps: true,
             off: c.off(tab, r, pt).map(Into::into),
             help: help.into(),
             weight: 0,
@@ -336,29 +365,16 @@ impl LauncherView {
         self.screen == Screen::Controls && self.settings.capture.is_some()
     }
 
-    /// A key while a row waits for one (bof4_controls.c capture_poll): Esc
-    /// cancels, Backspace / Delete leave no key, a hotkey row takes the
-    /// Ctrl / Alt / Shift held with it.
     pub(super) fn capture_key(&mut self, ks: &Keystroke, cx: &mut Context<Self>) {
         let (Some(r), Tab::Controls(tab)) = (self.settings.capture, self.tab()) else { return };
-        let sc = controls::scancode_of(&ks.key);
-        if sc == 41 {
-            self.settings.capture = None;
-            return;
+        match caught(controls::scancode_of(&ks.key), self.settings.ctl.key_mods(tab, r), ks.modifiers) {
+            Caught::Wait => {}
+            Caught::Cancel => self.settings.capture = None,
+            Caught::Key(sc, mods) => {
+                self.settings.capture = None;
+                self.assign_key(tab, r, sc, mods, cx);
+            }
         }
-        let hot = self.settings.ctl.key_mods(tab, r);
-        if sc == 0 || (hot && (224..=231).contains(&sc)) {
-            return;
-        }
-        let m = ks.modifiers;
-        let mods = if hot {
-            (if m.control { controls::MOD_CTRL } else { 0 }) | (if m.alt { controls::MOD_ALT } else { 0 }) | (if m.shift { controls::MOD_SHIFT } else { 0 })
-        } else {
-            0
-        };
-        let (sc, mods) = if sc == 42 || sc == 76 { (0, 0) } else { (sc, mods) };
-        self.settings.capture = None;
-        self.assign_key(tab, r, sc, mods, cx);
     }
 
     /// A pad button's row takes a modifier pressed on its own, as the game does.
@@ -382,6 +398,39 @@ impl LauncherView {
         };
         self.settings.capture = None;
         self.assign_key(tab, r, sc, 0, cx);
+    }
+
+    pub(super) fn face_capturing(&self) -> bool {
+        self.screen == Screen::Controls && self.flow.modal.is_none() && self.settings.face_capture.is_some()
+    }
+
+    /// A controller button while a face row waits (screens.cpp cap_button):
+    /// a face button takes the row's job, Back cancels, the rest wait.
+    pub(super) fn pad_button(&mut self, button: &str, cx: &mut Context<Self>) {
+        let (Some(r), Tab::Controls(tab)) = (self.settings.face_capture, self.tab()) else { return };
+        if button == "back" {
+            self.settings.face_capture = None;
+        } else {
+            let m = self.settings.ctl.face_press(tab, r, button);
+            if m != 0 {
+                self.settings.face_capture = None;
+                self.save_controls(m, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// --state 13: the first face button row waiting for a controller button.
+    pub(super) fn show_face_capture(&mut self) {
+        let c = &self.settings.ctl;
+        for tab in 0..c.tabs() {
+            if let Some(r) = (0..c.rows(tab)).find(|&r| c.kind(tab, r) == controls::Kind::Face) {
+                self.settings.ctl_tab = tab;
+                self.settings.focus = r;
+                self.settings.face_capture = Some(r);
+                return;
+            }
+        }
     }
 
     /// --state 12: the first keyboard row asked to take the next row's key.
@@ -421,12 +470,7 @@ impl LauncherView {
     /// it, or the other loses it), or the two rows swap keys.
     pub(super) fn resolve_clash(&mut self, swap: bool, cx: &mut Context<Self>) {
         let Some(Modal::KeyClash { tab, row, other, sc, mods, .. }) = self.flow.modal.take() else { return };
-        let c = &mut self.settings.ctl;
-        let (old_sc, old_mods) = c.key(tab, row);
-        let mut m = c.key_set(tab, row, sc, mods);
-        if swap {
-            m |= c.key_set(tab, other, old_sc, old_mods);
-        }
+        let m = self.settings.ctl.resolve_clash(tab, row, other, sc, mods, swap);
         self.save_controls(m, cx);
     }
 
@@ -478,8 +522,9 @@ impl LauncherView {
     }
 
     fn change(&mut self, kind: Kind, delta: isize, wrap: bool, cx: &mut Context<Self>) {
-        // a click elsewhere ends the wait for a key
+        // a click elsewhere ends the wait for a key or a button
         self.settings.capture = None;
+        self.settings.face_capture = None;
         let Some(row) = self.rows().into_iter().find(|r| r.kind == kind) else { return };
         if !row.takes_focus() {
             return;
@@ -490,6 +535,15 @@ impl LauncherView {
                 controls::Kind::Key if wrap => {
                     self.settings.capture = Some(r);
                     self.settings.held = Modifiers::default();
+                    return;
+                }
+                // Confirm or a click waits for a controller button (BoF4); left/right change the job
+                controls::Kind::Face if wrap && self.game.features.pad_capture => {
+                    if crate::pad::connected() {
+                        self.settings.face_capture = Some(r);
+                    } else {
+                        self.show_toast(self.text().plug_pad, cx);
+                    }
                     return;
                 }
                 controls::Kind::Choice | controls::Kind::Face => {}
@@ -630,6 +684,7 @@ impl LauncherView {
 
     fn set_tab(&mut self, tab: usize) {
         self.settings.capture = None;
+        self.settings.face_capture = None;
         if self.screen == Screen::Controls {
             self.settings.ctl_tab = tab;
         } else {
@@ -643,6 +698,13 @@ impl LauncherView {
             // the pad's Back cancels; the keyboard's key goes to capture_key
             if input == Nav::Back {
                 self.settings.capture = None;
+            }
+            return;
+        }
+        if self.settings.face_capture.is_some() {
+            // the keyboard's Esc cancels; the pad's buttons go to pad_button
+            if input == Nav::Back {
+                self.settings.face_capture = None;
             }
             return;
         }
@@ -690,7 +752,23 @@ impl LauncherView {
         if self.capturing() {
             return col.child(div().text_color(p.primary).child(t.press_key)).child(div().text_color(p.foreground).child(t.press_key_help));
         }
+        if let (Some(r), Tab::Controls(tab)) = (self.settings.face_capture, self.tab()) {
+            let c = &self.settings.ctl;
+            let job = c.value(tab, r, c.get(tab, r), self.lang() == Lang::Pt);
+            return col
+                .child(div().text_color(p.primary).child(fill(t.press_button_for, &[("job", &job)])))
+                .child(div().text_color(p.foreground).child(t.press_button_help));
+        }
         let weight = [t.weight_light, t.weight_medium, t.weight_heavy];
+        // the Controls tab's note, and the controller in use (not on the Mouse tab)
+        let mut notes = Vec::new();
+        if let Tab::Controls(tab) = self.tab() {
+            let c = &self.settings.ctl;
+            notes = c.note(tab, self.lang() == Lang::Pt);
+            if c.tab_key(tab) != "mouse" {
+                notes.push(crate::pad::name().map_or(t.no_pad.to_owned(), |name| fill(t.pad_in_use, &[("name", &name)])));
+            }
+        }
         let title = if row.count <= 1 && row.value.is_empty() { row.name.to_string() } else { format!("{}: {}", row.name, row.value) };
         col.child(div().text_color(p.primary).child(title))
             .child(div().text_color(p.foreground).child(row.help.clone()))
@@ -709,6 +787,7 @@ impl LauncherView {
                 )
             })
             .when(row.profiled && self.settings.opts.profiles() > 1, |el| el.child(div().text_color(p.muted).child(t.profiled)))
+            .children(notes.into_iter().map(|n| div().text_color(p.muted).child(n)))
     }
 
     pub(super) fn render_settings(&self, p: &Palette, scale: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -922,7 +1001,22 @@ impl LauncherView {
 
 #[cfg(test)]
 mod tests {
-    use super::profile_order;
+    use super::{Caught, caught, profile_order};
+    use crate::controls;
+    use gpui_kit::Modifiers;
+
+    #[test]
+    fn a_caught_key_follows_the_games_rules() {
+        let ctrl = Modifiers { control: true, ..Default::default() };
+        assert_eq!(caught(41, false, ctrl), Caught::Cancel);
+        assert_eq!(caught(42, true, ctrl), Caught::Key(0, 0));
+        assert_eq!(caught(76, false, Modifiers::default()), Caught::Key(0, 0));
+        assert_eq!(caught(224, true, ctrl), Caught::Wait);
+        assert_eq!(caught(224, false, ctrl), Caught::Key(224, 0));
+        assert_eq!(caught(4, true, ctrl), Caught::Key(4, controls::MOD_CTRL));
+        assert_eq!(caught(4, false, ctrl), Caught::Key(4, 0));
+        assert_eq!(caught(0, false, ctrl), Caught::Wait);
+    }
 
     #[test]
     fn custom_is_the_last_profile() {

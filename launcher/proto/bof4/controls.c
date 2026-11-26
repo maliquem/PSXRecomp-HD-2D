@@ -7,6 +7,7 @@
 #include "launcher_controls.h"
 #include "bof4_controls_model.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -27,6 +28,7 @@ static Row s_rows[3][64];
 static int s_n[3];
 
 static void add(int tab, const char *head, const Bof4CtlRow *r, int extra) {
+    assert(s_n[tab] < N(s_rows[0]) && "more rows than s_rows holds");
     s_rows[tab][s_n[tab]++] = (Row){head, r, extra};
 }
 static void build_rows(void) {
@@ -230,13 +232,6 @@ int lc_key_mods(int tab, int r) {
     const Bof4CtlRow *k = key_row(tab, r);
     return k && k->kind == BOF4_R_KEY_HOST;
 }
-int lc_key_conflict(int tab, int r) {
-    const Bof4CtlRow *k = key_row(tab, r);
-    const Bof4CtlRow *o = k ? bof4_ctl_conflict(k, &s_c) : NULL;
-    for (int i = 0; o && i < lc_row_count(tab); i++)
-        if (s_rows[tab][i].r == o) return i;
-    return -1;
-}
 static int pad_key(const Bof4CtlRow *k) { return k && (k->kind == BOF4_R_KEY_DIR || k->kind == BOF4_R_KEY_PSX); }
 int lc_key_takes(int tab, int r, int other) { return pad_key(key_row(tab, r)) && pad_key(key_row(tab, other)); }
 
@@ -246,10 +241,7 @@ int lc_tab_defaults(int tab) {
     case BOF4_TAB_PAD:
         bof4_faces_default(s_fn);
         bof4_controls_defaults(&s_c, 1, 0);
-        s_ab.enabled = 0;
-        s_ab.safety = 1;
-        s_icons = BOF4_ICON_AUTO;
-        s_dirty |= D_CONTROLS | D_AUTOBATTLE | D_ICONS;
+        s_dirty |= D_CONTROLS; /* the game's restore_defaults: auto-battle and icons stay */
         return LC_FACES | LC_OWN;
     case BOF4_TAB_KEYS:
         bof4_ctl_keys_defaults(&s_c);
@@ -285,6 +277,38 @@ int lc_save(void) {
 }
 
 void lc_faces_from_sources(const char *const src[4]) { bof4_faces_from_sources(src, s_fn); }
+int lc_face_press(int tab, int r, const char *button) {
+    const Row *w = row(tab, r);
+    if (!w || !w->r || w->r->kind != BOF4_R_FACE || !button) return 0;
+    for (int to = 0; to < BOF4_PH_COUNT; to++)
+        if (!strcmp(bof4_ph_sdl[to], button)) {   /* screens.cpp cap_button: the two buttons swap jobs */
+            const int job = s_fn[w->r->arg];
+            s_fn[w->r->arg] = s_fn[to];
+            s_fn[to] = job;
+            return LC_FACES;
+        }
+    return 0;
+}
+const char *lc_tab_note(int tab) {
+    static char s[512];
+    if (tab == BOF4_TAB_MOUSE)
+        return "With the mouse on:\nPoint at an option and click to choose it.\nThe other button goes back (cancel).\n"
+               "The wheel scrolls lists and turns pages.\nIn the field the wheel turns the camera.\n"
+               "The pointer hides when you use the pad or the keys.";
+    if (tab != BOF4_TAB_PAD) return NULL;
+    /* the actions no shortcut has (the D-pad's count while it is on Shortcuts) */
+    size_t n = (size_t)snprintf(s, sizeof s, "Not on a shortcut: ");
+    const size_t head = n;
+    for (int a = 1; a < BOF4_A_COUNT; a++) {
+        int used = 0;
+        for (int sl = 0; sl < BOF4_SL_COUNT; sl++)
+            used |= s_c.slot[sl] == a && (sl >= BOF4_SL_L2_FACE || s_c.dpad_mode == BOF4_DPAD_SHORTCUTS);
+        if (!used && n < sizeof s) n += (size_t)snprintf(s + n, sizeof s - n, "%s%s", n > head ? ", " : "", bof4_act_name[a]);
+    }
+    if (n == head) snprintf(s + n, sizeof s - n, "none");
+    return s;
+}
+
 const char *lc_face_place(int f) {
     for (int p = 0; p < BOF4_PH_COUNT; p++)
         if (s_fn[p] == f) return bof4_ph_sdl[p];

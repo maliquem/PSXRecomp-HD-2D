@@ -7,6 +7,13 @@
  */
 
 #include "host_keymap.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include "psx_sdl.h"
 
 #include <ctype.h>
@@ -344,6 +351,16 @@ static void action_value(const HostKeyAction *a, char *out, size_t cap) {
     if (!out[0]) snprintf(out, cap, "None");
 }
 
+/* Puts the written, closed tmp in place of path in one step, so a crash or a
+ * full disk mid-write leaves the old file whole. */
+static int replace_file(const char *tmp, const char *path) {
+#ifdef _WIN32
+    return MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    return rename(tmp, path) == 0;
+#endif
+}
+
 int host_keymap_save(const char *config_ini_path) {
     if (!config_ini_path || !config_ini_path[0]) return 0;
     /* the old file, without its [KeyMap] section */
@@ -378,7 +395,9 @@ int host_keymap_save(const char *config_ini_path) {
         }
         fclose(f);
     }
-    f = fopen(config_ini_path, "wb");
+    char tmp[1024];
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", config_ini_path) >= (int)sizeof tmp) { free(keep); return 0; }
+    f = fopen(tmp, "wb");
     if (!f) { free(keep); return 0; }
     if (keep_n) {
         fwrite(keep, 1, keep_n, f);
@@ -391,8 +410,8 @@ int host_keymap_save(const char *config_ini_path) {
         action_value(&s_actions[i], value, sizeof value);
         fprintf(f, "%s = %s\n", k_action_key[i], value);
     }
-    const int ok = !ferror(f);
-    fclose(f);
+    const int ok = !ferror(f) & (fclose(f) == 0) && replace_file(tmp, config_ini_path);
+    if (!ok) remove(tmp);
     return ok;
 }
 

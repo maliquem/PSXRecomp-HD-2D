@@ -26,6 +26,7 @@ mod sys {
         pub fn lc_row_get(tab: c_int, r: c_int) -> c_int;
         pub fn lc_row_set(tab: c_int, r: c_int, v: c_int) -> c_int;
         pub fn lc_row_off(tab: c_int, r: c_int) -> *const c_char;
+        pub fn lc_tab_note(tab: c_int) -> *const c_char;
         pub fn lc_key_get(tab: c_int, r: c_int, mods: *mut c_int) -> c_int;
         pub fn lc_key_set(tab: c_int, r: c_int, scancode: c_int, mods: c_int) -> c_int;
         pub fn lc_key_mods(tab: c_int, r: c_int) -> c_int;
@@ -35,6 +36,7 @@ mod sys {
         pub fn lc_save() -> c_int;
         pub fn lc_faces_from_sources(src: *const *const c_char);
         pub fn lc_face_place(f: c_int) -> *const c_char;
+        pub fn lc_face_press(tab: c_int, r: c_int, button: *const c_char) -> c_int;
     }
 }
 
@@ -138,7 +140,7 @@ impl Controls {
         }
         if mask & KEYS != 0 {
             if self.keybinds_file {
-                ffi::keybinds_save();
+                ffi::keybinds_save().map_err(std::io::Error::other)?;
             } else {
                 // The C writes what it holds when the file is missing, and keeps the path.
                 ffi::keybinds_load_or_create(&dir).map_err(std::io::Error::other)?;
@@ -188,6 +190,11 @@ impl Controls {
         self.tr(&text(unsafe { sys::lc_row_help(t as c_int, r as c_int) }).replace('\n', " "), pt)
     }
 
+    /// The tab's note (lc_tab_note), a line each.
+    pub fn note(&self, t: usize, pt: bool) -> Vec<String> {
+        text(unsafe { sys::lc_tab_note(t as c_int) }).lines().map(|l| self.tr(l, pt)).collect()
+    }
+
     pub fn values(&self, t: usize, r: usize) -> usize {
         unsafe { sys::lc_row_values(t as c_int, r as c_int) }.max(0) as usize
     }
@@ -203,6 +210,14 @@ impl Controls {
     /// Returns what it touched (LC_*), to pass to `save`.
     pub fn set(&mut self, t: usize, r: usize, v: usize) -> i32 {
         unsafe { sys::lc_row_set(t as c_int, r as c_int, v as c_int) }
+    }
+
+    /// A controller button pressed for a face row (input.ini's name: "a" "b"
+    /// "x" "y"); what it touched, 0 for any other button.
+    pub fn face_press(&mut self, t: usize, r: usize, button: &str) -> i32 {
+        let b = std::ffi::CString::new(button).unwrap_or_default();
+        // SAFETY: NUL-terminated, only read during the call.
+        unsafe { sys::lc_face_press(t as c_int, r as c_int, b.as_ptr()) }
     }
 
     pub fn off(&self, t: usize, r: usize, pt: bool) -> Option<String> {
@@ -239,6 +254,20 @@ impl Controls {
         (unsafe { sys::lc_key_takes(t as c_int, r as c_int, other as c_int) }) != 0
     }
 
+    /// A key clash answered (screens.cpp's conflict modal): `row` takes the key
+    /// anyway (the other keeps it, or loses it when `key_takes`), and with
+    /// `swap` the other takes row's old key, its modifiers only between two
+    /// hotkey rows. What it touched (LC_*).
+    pub fn resolve_clash(&mut self, t: usize, row: usize, other: usize, sc: i32, mods: i32, swap: bool) -> i32 {
+        let (old_sc, old_mods) = self.key(t, row);
+        let old_mods = if self.key_mods(t, row) && self.key_mods(t, other) { old_mods } else { 0 };
+        let mut m = self.key_set(t, row, sc, mods);
+        if swap {
+            m |= self.key_set(t, other, old_sc, old_mods);
+        }
+        m
+    }
+
     pub fn defaults(&mut self, t: usize) -> i32 {
         unsafe { sys::lc_tab_defaults(t as c_int) }
     }
@@ -260,8 +289,10 @@ impl Controls {
                 }
             }
         }
-        if s.contains(" + ") {
-            return s.split(" + ").map(|p| self.lookup(p)).collect::<Option<Vec<_>>>().map(|v| v.join(" + "));
+        for sep in [" + ", ", "] {
+            if s.contains(sep) {
+                return s.split(sep).map(|p| self.lookup(p)).collect::<Option<Vec<_>>>().map(|v| v.join(sep));
+            }
         }
         None
     }
@@ -285,6 +316,7 @@ impl Controls {
         };
         for t in 0..self.tabs() {
             check(text(unsafe { sys::lc_tab_name(t as c_int) }));
+            text(unsafe { sys::lc_tab_note(t as c_int) }).lines().for_each(|l| check(l.to_owned()));
             for r in 0..self.rows(t) {
                 check(text(unsafe { sys::lc_row_label(t as c_int, r as c_int) }));
                 check(text(unsafe { sys::lc_row_help(t as c_int, r as c_int) }).replace('\n', " "));
@@ -310,7 +342,7 @@ fn face_sources(bytes: &[u8]) -> [String; 4] {
     let mut src = FACE_DEFAULTS.map(str::to_owned);
     let mut enabled = true;
     let mut section = String::new();
-    for raw in String::from_utf8_lossy(bytes).lines() {
+    for raw in bytes_text(bytes).lines() {
         let line = raw.split([';', '#']).next().unwrap_or("").trim();
         if line.starts_with('[') && line.ends_with(']') {
             section = line[1..line.len() - 1].trim().to_ascii_lowercase();
@@ -347,7 +379,7 @@ fn face_sources(bytes: &[u8]) -> [String; 4] {
 /// line replaced, a face missing from [mapping] added at its end, [mapping]
 /// added when there is none; every other line kept as it was.
 fn faces_write(old: Option<&[u8]>, places: &[String; 4]) -> Vec<u8> {
-    let text = old.map(String::from_utf8_lossy).unwrap_or_default();
+    let text = old.map(bytes_text).unwrap_or_default();
     let crlf = text.contains("\r\n");
     let mut out: Vec<String> = Vec::new();
     let mut section = String::new();
@@ -400,7 +432,13 @@ fn faces_write(old: Option<&[u8]>, places: &[String; 4]) -> Vec<u8> {
     let nl = if crlf { "\r\n" } else { "\n" };
     let mut s = out.join(nl);
     s.push_str(nl);
-    s.into_bytes()
+    s.chars().map(|c| c as u8).collect()
+}
+
+/// Each byte as one char (Latin-1), so any bytes, ANSI or UTF-8, go back out
+/// unchanged; the face lines themselves are ASCII.
+fn bytes_text(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
 }
 
 /// A key's name as the games show it (bof4_controls.c key_name): SDL's,
@@ -505,12 +543,106 @@ pub fn scancode_of(key: &str) -> i32 {
 mod tests {
     use super::*;
 
+    /// The adapter's state is one static C state: tests that change it take turns.
+    static ADAPTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn adapter() -> std::sync::MutexGuard<'static, ()> {
+        ADAPTER.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Two key rows of one tab with keys, the first a pad key if `pad`.
+    fn two_keys(c: &Controls) -> Option<(usize, usize, usize)> {
+        (0..c.tabs()).find_map(|t| {
+            let keys: Vec<usize> = (0..c.rows(t)).filter(|&r| c.kind(t, r) == Kind::Key).collect();
+            let hot: Vec<usize> = keys.iter().copied().filter(|&r| c.key_mods(t, r)).collect();
+            match (&keys[..], &hot[..]) {
+                (_, [a, b, ..]) => Some((t, *a, *b)),
+                _ => None,
+            }
+        })
+    }
+
+    #[test]
+    fn swap_trades_keys_and_mods_only_between_hotkeys() {
+        let _g = adapter();
+        let mut c = Controls::new();
+        let Some((t, a, b)) = two_keys(&c) else { return };
+        c.key_set(t, a, 58, MOD_CTRL); // F1 + Ctrl
+        c.key_set(t, b, 59, MOD_ALT); // F2 + Alt
+        c.resolve_clash(t, a, b, 59, MOD_ALT, true);
+        assert_eq!(c.key(t, a), (59, MOD_ALT));
+        assert_eq!(c.key(t, b), (58, MOD_CTRL));
+        // a hotkey's mods do not go to a pad key row
+        let pad = (0..c.rows(t)).find(|&r| c.kind(t, r) == Kind::Key && !c.key_mods(t, r));
+        if let Some(p) = pad {
+            c.key_set(t, p, 60, 0);
+            c.resolve_clash(t, a, p, 60, 0, true);
+            assert_eq!(c.key(t, p), (59, 0));
+        }
+        // without swap the other row keeps its key (not a pair of pad keys)
+        c.key_set(t, a, 61, 0);
+        c.key_set(t, b, 62, 0);
+        c.resolve_clash(t, a, b, 62, 0, false);
+        assert_eq!((c.key(t, a).0, c.key(t, b).0), (62, 62));
+    }
+
+    #[test]
+    fn bof4_pad_defaults_keep_auto_battle_and_icons() {
+        if crate::game::config().game.name != "Wyrmbreath IV" {
+            return;
+        }
+        let _g = adapter();
+        let mut c = Controls::new();
+        let pad = (0..c.tabs()).find(|&t| c.tab_key(t) == "pad").unwrap();
+        let kept: Vec<usize> = (0..c.rows(pad))
+            .filter(|&r| { let l = c.label(pad, r, false); l == "Icons" || l == "Auto stop" || (l.contains("L3") && l.contains("R3")) })
+            .filter(|&r| c.kind(pad, r) == Kind::Choice)
+            .collect();
+        assert!(!kept.is_empty(), "no Icons / auto-battle rows found");
+        let face = (0..c.rows(pad)).find(|&r| c.kind(pad, r) == Kind::Face).unwrap();
+        for &r in &kept {
+            let v = (c.get(pad, r) + 1) % c.values(pad, r);
+            c.set(pad, r, v);
+        }
+        let set: Vec<usize> = kept.iter().map(|&r| c.get(pad, r)).collect();
+        c.set(pad, face, (c.get(pad, face) + 1) % c.values(pad, face));
+        let before_face = c.get(pad, face);
+        c.defaults(pad);
+        assert_eq!(kept.iter().map(|&r| c.get(pad, r)).collect::<Vec<_>>(), set);
+        assert_ne!(c.get(pad, face), before_face, "the face buttons go back");
+    }
+
+    #[test]
+    fn bof4_a_pressed_button_swaps_jobs() {
+        if crate::game::config().game.name != "Wyrmbreath IV" {
+            return;
+        }
+        let _g = adapter();
+        let mut c = Controls::new();
+        let pad = (0..c.tabs()).find(|&t| c.tab_key(t) == "pad").unwrap();
+        let faces: Vec<usize> = (0..c.rows(pad)).filter(|&r| c.kind(pad, r) == Kind::Face).collect();
+        c.defaults(pad);
+        let (cross, circle) = (faces[0], faces[1]);
+        let (j0, j1) = (c.get(pad, cross), c.get(pad, circle));
+        assert_eq!(c.face_press(pad, cross, "b"), FACES);
+        assert_eq!((c.get(pad, cross), c.get(pad, circle)), (j1, j0));
+        assert_eq!(c.face_press(pad, cross, "back"), 0);
+        assert_eq!(c.face_press(pad, cross, "leftshoulder"), 0);
+    }
+
     #[test]
     fn faces_read_like_the_runtime() {
         let ini = b"[controller]\nenabled = true ; on\n[MAPPING]\nCross = A, LeftShoulder\ncircle = none\n# square = b\n";
         assert_eq!(face_sources(ini), ["a,leftshoulder".to_owned(), String::new(), "y".into(), "x".into()]);
         assert_eq!(face_sources(b"[controller]\nenabled = off\n"), [String::new(), String::new(), String::new(), String::new()]);
         assert_eq!(face_sources(b""), FACE_DEFAULTS.map(str::to_owned));
+    }
+
+    #[test]
+    fn input_ini_bytes_come_back_as_they_were() {
+        let ini = b"; bot\xe3o (ANSI)\r\n[mapping]\r\ncross = a\r\n";
+        let out = faces_write(Some(ini), &["b".into(), "a".into(), "y".into(), "x".into()]);
+        assert!(out.starts_with(b"; bot\xe3o (ANSI)\r\n[mapping]\r\ncross = b\r\n"), "{:?}", String::from_utf8_lossy(&out));
     }
 
     #[test]
