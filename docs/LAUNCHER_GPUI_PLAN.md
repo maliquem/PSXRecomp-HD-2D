@@ -20,6 +20,14 @@ cores e tema como base; mockup de todas as telas; direção visual "Tela-título
 jogo, cada tela abre como janela de RPG à direita); opção de idioma do texto do
 jogo além do idioma da interface.
 
+Aprovado por ela em 2026-11-26 (plano e mockup v3), com um acréscimo sem
+mockup: **Arte do launcher** vira item do menu inicial, logo abaixo de
+Configurações, em vez de ficar em Mais. Ele troca o fundo e o logo da
+tela-título: o original do jogo, uma das artes do SteamGridDB (pede a chave,
+como no atalho da Steam) ou um arquivo do jogador. A escolha vai para
+`launcher_custom\` (fora do git, ao lado do exe), a tela-título troca na hora
+e "Voltar ao original" desfaz.
+
 Contexto de produto: [`launcher/PRODUCT.md`](../launcher/PRODUCT.md). Contrato
 visual: `launcher/.impeccable/surfaces/launcher.md`. Mockup navegável (fora do
 repositório, por usar arte dos jogos):
@@ -312,7 +320,7 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
 5. **Manual:** markdown en/pt (componente de markdown do gpui-kit, ou
    `pulldown-cmark` se ele não servir).
 6. **O resto:** Conquistas e conta (RetroAchievements), Saves e backup, Steam e
-   SteamGridDB, Hacks (BoF4).
+   SteamGridDB, Arte do launcher (fundo e logo), Hacks (BoF4).
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem
