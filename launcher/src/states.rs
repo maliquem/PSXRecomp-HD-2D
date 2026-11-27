@@ -91,9 +91,18 @@ pub fn scan(saves: &Path, m: &Manifest) -> Scan {
     s
 }
 
+/// Why the copy before an update failed; nothing was changed then.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BackupError {
+    /// A state could not be copied into this folder.
+    Copy(PathBuf),
+    /// The finished copy could not take this folder's place.
+    Place(PathBuf),
+}
+
 /// Copies `files` into `<saves>\backup_states`, replacing the last update's
 /// copy only once every file is in. `done` counts the files copied.
-pub fn backup(saves: &Path, files: &[String], done: &std::sync::atomic::AtomicUsize) -> Result<(), String> {
+pub fn backup(saves: &Path, files: &[String], done: &std::sync::atomic::AtomicUsize) -> Result<(), BackupError> {
     let dst = saves.join(BACKUP);
     let tmp = saves.join(format!("{BACKUP}.new"));
     let _ = fs::remove_dir_all(&tmp);
@@ -102,10 +111,7 @@ pub fn backup(saves: &Path, files: &[String], done: &std::sync::atomic::AtomicUs
         let copied = to.parent().is_some_and(|p| fs::create_dir_all(p).is_ok()) && fs::copy(saves.join(rel), &to).is_ok();
         if !copied {
             let _ = fs::remove_dir_all(&tmp);
-            return Err(format!(
-                "Your save states could not be copied to {} (is the disk full?). Nothing was changed.",
-                dst.display()
-            ));
+            return Err(BackupError::Copy(dst));
         }
         done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
@@ -118,7 +124,7 @@ pub fn backup(saves: &Path, files: &[String], done: &std::sync::atomic::AtomicUs
             let _ = fs::rename(&old, &dst);
         }
         let _ = fs::remove_dir_all(&tmp);
-        return Err(format!("The copy of your save states could not be put in {}. Nothing was changed.", dst.display()));
+        return Err(BackupError::Place(dst));
     }
     let _ = fs::remove_dir_all(&old);
     Ok(())

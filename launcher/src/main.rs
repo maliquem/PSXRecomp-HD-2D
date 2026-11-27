@@ -11,7 +11,10 @@
 //!                                 4-7 install ready/running/failed/done, 8 More,
 //!                                 9 the uninstall question, 10 the game starting,
 //!                                 11 Controls, 12 a Controls key already in use,
-//!                                 13 a face button waiting for a controller button
+//!                                 13 a face button waiting for a controller button,
+//!                                 14 a new version, 15 its save states question,
+//!                                 16 the title with one out, 17-18 re-stamping and done
+//!   --updated                     what the update opens the launcher again with
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext
 //!   --dry-run                     never write the player's files; --shot and --state
 //!                                 imply it unless --allow-writes (a copy of the folder)
@@ -34,6 +37,7 @@ mod player;
 mod selftest;
 mod states;
 mod ui;
+mod update;
 mod userdata;
 
 use anyhow::{Context as _, Result, bail};
@@ -45,7 +49,7 @@ use ui::text::Lang;
 use ui::LauncherView;
 
 #[derive(Default)]
-#[allow(dead_code)] // the stand-ins: read by the screens of the next steps
+#[allow(dead_code)] // two stand-ins are read by the screens of the next steps
 struct Args {
     play: bool,
     install: Option<PathBuf>,
@@ -93,8 +97,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 13 {
-                    bail!("--state {}: use 0 to 13", args.state);
+                if args.state > 18 {
+                    bail!("--state {}: use 0 to 18", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
@@ -192,10 +196,12 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
         ..Default::default()
     };
     let lang = args.lang;
+    let update_api = args.update_api.clone();
     let player = player::Player::open(&game, game_dir, args.dry_run);
     let (window, view) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let view = LauncherView::new(game, player, lang, window, cx);
+            let mut view = LauncherView::new(game, player, lang, window, cx);
+            view.set_update_api(update_api);
             if !hidden {
                 ui::listen_pad(pad::start(), window, cx);
             }

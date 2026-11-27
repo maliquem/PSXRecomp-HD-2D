@@ -104,6 +104,12 @@ impl Player {
         self.udir != self.game_dir
     }
 
+    /// Where the game keeps the memory cards and the save states.
+    pub fn saves_dir(&self) -> PathBuf {
+        let default = || if self.files_own_dir() { self.udir.join("Saves") } else { self.game_dir.clone() };
+        files::memcard_dir_load(&self.udir).unwrap_or_else(default)
+    }
+
     /// Checks `cue` for this slot; kept (and disc 1 handed to the game) only
     /// when it is the right disc.
     pub fn set_disc(&mut self, game: &GameConfig, slot: usize, cue: &Path) {

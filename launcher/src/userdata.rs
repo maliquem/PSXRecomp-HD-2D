@@ -387,15 +387,20 @@ pub fn is_registered(game: &GameConfig, key: Option<&str>) -> bool {
     windows_registry::CURRENT_USER.open(uninstall_key(game, key)).is_ok()
 }
 
-/// What the package and the install put in the game folder: package_files.txt's
-/// lines (never outside the folder) and the files made there.
-pub fn installed_files(game: &GameConfig, game_dir: &Path) -> Vec<String> {
-    let text = fs::read(game_dir.join("package_files.txt")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let mut out: Vec<String> = text
-        .split('\n')
+/// A package's file list (package_files.txt): its lines, never one that leaves
+/// the folder. A missing file is an empty list.
+pub fn package_list(file: &Path) -> Vec<String> {
+    let text = fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    text.split('\n')
         .map(|l| l.trim().replace('/', "\\"))
         .filter(|l| !l.is_empty() && !l.contains("..") && !l.starts_with('\\') && !l.contains(':'))
-        .collect();
+        .collect()
+}
+
+/// What the package and the install put in the game folder: package_files.txt's
+/// lines and the files made there.
+pub fn installed_files(game: &GameConfig, game_dir: &Path) -> Vec<String> {
+    let mut out = package_list(&game_dir.join("package_files.txt"));
     let launcher = launcher_name(game);
     let old = format!("{}.old", launcher.strip_suffix(".exe").unwrap_or(&launcher));
     out.extend([game.game.exe.clone(), CFG.into(), "package_files.txt".into(), old]);

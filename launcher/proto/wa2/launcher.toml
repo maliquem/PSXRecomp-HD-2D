@@ -84,3 +84,8 @@ border = "#b08f5c"
 
 [support]
 kofi = "https://ko-fi.com/maliquem"
+
+[update]
+repo = "maliquem/savagearms2"
+# shortcut: absolute path while the launcher lives in the framework (step 7)
+key = "K:/src/WildARMs2Recomp/launcher/assets/update-key.pub"

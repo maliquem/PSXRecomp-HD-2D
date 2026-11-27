@@ -8,6 +8,7 @@ mod settings;
 pub mod text;
 pub mod theme;
 mod title;
+mod updating;
 
 use crate::game::GameConfig;
 use crate::pad::Nav;
@@ -47,6 +48,7 @@ pub enum Screen {
     Controls,
     Setup,
     More,
+    Restamp,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,6 +59,7 @@ pub enum MenuItem {
     Controls,
     LauncherArt,
     Manual,
+    Restamp,
     Update,
     More,
     Quit,
@@ -71,6 +74,7 @@ impl MenuItem {
             MenuItem::Controls => t.controls,
             MenuItem::LauncherArt => t.launcher_art,
             MenuItem::Manual => t.manual,
+            MenuItem::Restamp => t.restamp_menu,
             MenuItem::Update => t.update,
             MenuItem::More => t.more,
             MenuItem::Quit => t.quit,
@@ -85,6 +89,7 @@ impl MenuItem {
             MenuItem::Controls => "menu-controls",
             MenuItem::LauncherArt => "menu-art",
             MenuItem::Manual => "menu-manual",
+            MenuItem::Restamp => "menu-restamp",
             MenuItem::Update => "menu-update",
             MenuItem::More => "menu-more",
             MenuItem::Quit => "menu-quit",
@@ -118,6 +123,7 @@ pub struct LauncherView {
     /// Short line under the menu ("not in this version yet").
     pub(crate) notice: Option<&'static str>,
     pub(crate) flow: flow::Flow,
+    pub(crate) upd: updating::Updater,
 }
 
 impl LauncherView {
@@ -144,7 +150,11 @@ impl LauncherView {
             system_lang: Lang::from_system(),
             notice: None,
             flow: flow::Flow::new(player, hwnd(window), install_step),
+            upd: Default::default(),
         };
+        // closing in the middle of an update would leave a half-written game folder
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| this.upgrade().is_none_or(|view| !view.read(cx).upd.applying()));
         view.build_menu();
         view
     }
@@ -157,6 +167,7 @@ impl LauncherView {
             Screen::Controls => Some(MenuItem::Controls),
             Screen::Setup => self.menu.first().copied(),
             Screen::More => Some(MenuItem::More),
+            Screen::Restamp => Some(MenuItem::Restamp),
         }
     }
 
@@ -178,7 +189,7 @@ impl LauncherView {
             match self.screen {
                 Screen::Title => self.title_nav(input, cx),
                 Screen::Settings | Screen::Controls => self.settings_nav(input, cx),
-                Screen::Setup | Screen::More => self.flow_nav(input, cx),
+                Screen::Setup | Screen::More | Screen::Restamp => self.flow_nav(input, cx),
             }
         }
         cx.notify();
@@ -198,6 +209,22 @@ impl LauncherView {
         if self.menu_focus != index {
             self.menu_focus = index;
             self.notice = None;
+        }
+    }
+
+    /// --update-api's test server in place of GitHub.
+    pub fn set_update_api(&mut self, api: Option<String>) {
+        self.upd.api = api;
+        self.build_menu();
+    }
+
+    /// A menu entry's words; two carry a number.
+    pub(crate) fn menu_label(&self, item: MenuItem) -> SharedString {
+        let t = self.text();
+        match (item, &self.upd.release) {
+            (MenuItem::Update, Some(r)) => format!("{} {}", t.update, crate::update::short_version(&r.version)).into(),
+            (MenuItem::Restamp, _) => text::fill(t.restamp_menu, &[("n", &self.upd.installed.to_string())]).into(),
+            _ => item.label(t).into(),
         }
     }
 
@@ -223,6 +250,8 @@ impl LauncherView {
                 }
             }
             MenuItem::More => self.open_more(cx),
+            MenuItem::Update => self.open_update(cx),
+            MenuItem::Restamp => self.restamp_start(true, cx),
             MenuItem::Quit => cx.quit(),
             _ => self.notice = Some(self.text().not_yet),
         }
@@ -243,6 +272,7 @@ impl Render for LauncherView {
             Screen::Settings | Screen::Controls => Some(self.render_settings(palette, scale, cx)),
             Screen::Setup => Some(self.render_setup(palette, scale, cx)),
             Screen::More => Some(self.render_more(palette, scale, cx)),
+            Screen::Restamp => Some(self.render_restamp(palette, scale, cx)),
         };
         let state = self.render_state(palette);
         let toast = self.render_toast(palette);

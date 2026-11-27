@@ -3,7 +3,7 @@
 //! 1280x800 canvas; every color is the game's (theme.rs).
 
 use super::flow::{Act, Modal, Phase, Step};
-use super::text::{fill, size_text};
+use super::text::{fill, kit_text, size_text};
 use super::theme::{Palette, pixel_size, with_alpha};
 use super::{LauncherView, Screen};
 use crate::disc::{DiscCheck, Status};
@@ -48,6 +48,11 @@ pub fn window_frame(p: &Palette, id: &'static str, content: Div) -> AnyElement {
                 .child(corner().right(px(-2.)).bottom(px(-2.)).border_b_2().border_r_2())
         })
         .into_any_element()
+}
+
+/// `part`: 0 to 1.
+pub fn progress_bar(p: &Palette, part: f32) -> Div {
+    div().h(px(22.)).p(px(3.)).border_1().border_color(p.foreground).child(div().h_full().w(relative(part.clamp(0.0, 1.0))).bg(p.bar))
 }
 
 fn tone(check: &DiscCheck, p: &Palette) -> Hsla {
@@ -157,7 +162,7 @@ impl LauncherView {
     }
 
     /// Window title, an optional line beside it, the body and the buttons.
-    fn window_content(&self, p: &Palette, scale: f32, title: SharedString, side: Option<SharedString>, body: Div, buttons: Vec<Stateful<Div>>) -> Div {
+    pub(super) fn window_content(&self, p: &Palette, scale: f32, title: SharedString, side: Option<SharedString>, body: Div, buttons: Vec<Stateful<Div>>) -> Div {
         div()
             .size_full()
             .flex()
@@ -179,7 +184,7 @@ impl LauncherView {
             .child(div().px(px(40.)).pb(px(26.)).flex().justify_end().gap(px(16.)).children(buttons))
     }
 
-    fn h2(&self, p: &Palette, scale: f32, text: impl Into<SharedString>) -> Div {
+    pub(super) fn h2(&self, p: &Palette, scale: f32, text: impl Into<SharedString>) -> Div {
         div().font_family(p.display_family.clone()).text_size(pixel_size(20., scale)).mb(px(10.)).child(text.into())
     }
 
@@ -293,18 +298,13 @@ impl LauncherView {
                         vec![self.button(p, Act::Back, back_label, Kind::Normal, cx), self.button(p, Act::Install, t.install, Kind::Primary, cx)],
                     ),
                     Phase::Run => {
-                        let progress = div()
-                            .h(px(22.))
-                            .p(px(3.))
-                            .border_1()
-                            .border_color(p.foreground)
-                            .child(div().h_full().w(relative(i.percent / 100.)).bg(p.bar));
+                        let progress = progress_bar(p, i.percent / 100.);
                         let status = div()
                             .mt(px(10.))
                             .flex()
                             .justify_between()
                             .gap(px(16.))
-                            .child(div().flex_1().min_w_0().truncate().child(i.status.clone()))
+                            .child(div().flex_1().min_w_0().truncate().child(kit_text(&i.status, self.lang())))
                             .child(format!("{:.0}%", i.percent));
                         let log = i.details.then(|| {
                             div()
@@ -329,7 +329,7 @@ impl LauncherView {
                     }
                     Phase::Fail(why) => (
                         body.child(self.h2(p, scale, t.install_fail_h2))
-                            .child(div().text_color(p.danger).child(why.clone()))
+                            .child(div().text_color(p.danger).child(kit_text(why, self.lang())))
                             .child(div().mt(px(10.)).child(t.install_untouched)),
                         vec![self.button(p, Act::OpenLog, t.open_log, Kind::Normal, cx), self.button(p, Act::Retry, t.try_again, Kind::Primary, cx)],
                     ),
@@ -365,7 +365,10 @@ impl LauncherView {
     pub(super) fn render_modal(&self, p: &Palette, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.text();
         let modal = self.flow.modal.as_ref()?;
+        // the release notes need more room
+        let width = if matches!(modal, Modal::Update) { 640. } else { 560. };
         let (title, text, extra, buttons): (SharedString, SharedString, Option<Stateful<Div>>, Vec<Stateful<Div>>) = match modal {
+            Modal::Update => self.update_dialog(p, cx),
             Modal::Message { title, text } => ((*title).into(), text.clone(), None, vec![self.button(p, Act::MessageOk, t.ok, Kind::Primary, cx)]),
             &Modal::KeyClash { tab, other, sc, mods, takes, .. } => {
                 let row = self.settings_control_label(tab, other);
@@ -460,7 +463,7 @@ impl LauncherView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(div().w(px(560.)).shadow_lg().child(framed(p, dialog)))
+                .child(div().w(px(width)).shadow_lg().child(framed(p, dialog)))
                 .into_any_element(),
         )
     }
@@ -518,7 +521,7 @@ impl LauncherView {
         let t = self.text();
         let pl = &self.flow.player;
         let line = |text: String, hi: bool| div().text_color(if hi { p.title_fg } else { p.title_muted }).child(text);
-        let lines = if !pl.setup_done() || pl.needs_install(&self.game) {
+        let mut lines = if !pl.setup_done() || pl.needs_install(&self.game) {
             vec![line(t.not_installed.into(), true), line(t.needs_disc.into(), false), line(t.takes_minutes.into(), false)]
         } else {
             let serials: Vec<&str> = pl.discs.iter().filter(|d| d.check.status == Status::Ok).map(|d| d.check.serial.as_str()).filter(|s| !s.is_empty()).collect();
@@ -532,6 +535,9 @@ impl LauncherView {
             };
             vec![line(fill(t.installed_version, &[("v", super::flow::version())]), true), line(disc, false)]
         };
+        if let Some(r) = &self.upd.release {
+            lines.push(line(fill(t.update_out, &[("v", crate::update::short_version(&r.version))]), true));
+        }
         Some(
             div()
                 .absolute()

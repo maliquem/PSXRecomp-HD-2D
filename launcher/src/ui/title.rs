@@ -120,7 +120,7 @@ impl LauncherView {
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         // With a window open a click on the menu leaves it first,
                         // so the mouse alone can always get back out.
-                        if view.flow.modal.is_some() || view.flow.launching {
+                        if view.flow.modal.is_some() || view.flow.launching || view.upd.restamping() {
                             return;
                         }
                         view.screen = Screen::Title;
@@ -128,7 +128,7 @@ impl LauncherView {
                         view.activate(item, cx);
                         cx.notify();
                     }))
-                    .child(item.label(t))
+                    .child(self.menu_label(item))
             }))
             .children(self.notice.map(|n| {
                 div()
@@ -174,7 +174,7 @@ impl LauncherView {
                     .child(hint("←→", t.hint_change))
                     .child(hint("Q E", t.hint_tabs))
                     .child(back()),
-                Screen::Setup | Screen::More => el
+                Screen::Setup | Screen::More | Screen::Restamp => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("Enter", t.hint_confirm))
                     .child(back()),

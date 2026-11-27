@@ -15,7 +15,8 @@ pub enum Rebuild {
     Build,
 }
 
-fn rebuild_file(game_dir: &Path) -> PathBuf {
+/// Written by the update: build again at the next start.
+pub fn rebuild_file(game_dir: &Path) -> PathBuf {
     game_dir.join("update").join("rebuild.txt")
 }
 

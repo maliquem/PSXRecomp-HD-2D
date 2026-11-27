@@ -2,6 +2,9 @@
 //! language until the player picks one ([launcher] language). Words in braces
 //! ({name}, {n}...) are filled in with `fill`.
 
+use crate::states::BackupError;
+use crate::update::{Error, Net};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
     En,
@@ -39,6 +42,88 @@ pub fn size_text(bytes: u64, lang: Lang) -> String {
     let s = if unit == "GB" { format!("{v:.1}") } else { format!("{v:.0}") };
     let s = if lang == Lang::Pt { s.replace('.', ",") } else { s };
     format!("{s} {unit}")
+}
+
+/// What the install kit (the game's tools/kit_build.py) writes in
+/// progress.txt, in the player's language; a line not known here passes as it is.
+pub fn kit_text(line: &str, lang: Lang) -> String {
+    if lang == Lang::En {
+        return line.to_owned();
+    }
+    let fixed = match line {
+        "Reading your disc" => Some("Lendo seu disco"),
+        "Translating the game's code" => Some("Traduzindo o código do jogo"),
+        "Compiling the game" => Some("Compilando o jogo"),
+        "Linking the game" => Some("Juntando o jogo"),
+        "Reading the game's areas" => Some("Lendo as áreas do jogo"),
+        "Done" => Some("Pronto"),
+        "The game's program was not found on the disc." => Some("O programa do jogo não está no disco."),
+        _ => None,
+    };
+    if let Some(text) = fixed {
+        return text.to_owned();
+    }
+    let between = |head: &str, tail: &str| line.strip_prefix(head)?.strip_suffix(tail);
+    if let Some((x, y)) = between("Compiling the game's areas (", ")").and_then(|n| n.split_once(" of ")) {
+        return format!("Compilando as áreas do jogo ({x} de {y})");
+    }
+    if let Some(name) = between("This disc is not the expected ", " image, so the game cannot be built from it.") {
+        return format!("Este disco não é a imagem esperada ({name}): o jogo não pode ser montado a partir dele.");
+    }
+    if let Some((what, code)) = line.strip_suffix("). The details are in the log.").and_then(|head| head.split_once(" failed (code ")) {
+        let what = match what {
+            "The code generator" => "O gerador de código".to_owned(),
+            "Linking" => "A junção do jogo".to_owned(),
+            "Reading the areas" => "A leitura das áreas".to_owned(),
+            other => other.strip_prefix("Compiling ").map_or_else(|| other.to_owned(), |file| format!("A compilação de {file}")),
+        };
+        return format!("{what} falhou (código {code}). Os detalhes estão no log.");
+    }
+    match line.strip_prefix("The install stopped: ") {
+        Some(why) => format!("A instalação parou: {why}"),
+        None => line.to_owned(),
+    }
+}
+
+/// Why a transfer failed, for inside a sentence.
+fn net_text(n: &Net, t: &Text) -> String {
+    match n {
+        Net::NoAnswer => t.net_no_answer.into(),
+        Net::NoInternet => t.net_no_internet.into(),
+        Net::Status(code) => fill(t.net_status, &[("n", &code.to_string())]),
+        Net::Stopped => t.net_stopped.into(),
+        Net::OnlyHttps => t.net_only_https.into(),
+        Net::BadAddress => t.net_bad_address.into(),
+        Net::Other(why) => why.clone(),
+    }
+}
+
+pub fn update_error(e: &Error, lang: Lang) -> String {
+    let t = lang.text();
+    let why = |text: &str, n: &Net| fill(text, &[("why", &net_text(n, t))]);
+    match e {
+        Error::NoRelease => t.err_no_release.into(),
+        Error::Unreachable(n) => why(t.err_unreachable, n),
+        Error::NoVersion => t.err_no_version.into(),
+        Error::NoPackage(v) => fill(t.err_no_package, &[("v", v)]),
+        Error::Signature(n) => why(t.err_signature, n),
+        Error::Download(n) => why(t.err_download, n),
+        Error::Cancelled => t.err_cancelled.into(),
+        Error::BadSignature => t.err_bad_signature.into(),
+        Error::Unpack => t.err_unpack.into(),
+        Error::NoFileList => t.err_no_list.into(),
+        Error::Replace(file) => fill(t.err_replace, &[("file", file)]),
+        Error::Write(file) => fill(t.err_write, &[("file", file)]),
+    }
+}
+
+pub fn backup_error(e: &BackupError, lang: Lang) -> String {
+    let t = lang.text();
+    let (text, dir) = match e {
+        BackupError::Copy(dir) => (t.err_states_copy, dir),
+        BackupError::Place(dir) => (t.err_states_place, dir),
+    };
+    fill(text, &[("dir", &dir.display().to_string())])
 }
 
 pub struct Text {
@@ -188,6 +273,68 @@ pub struct Text {
     pub shortcut_failed: &'static str,
     pub entry_failed: &'static str,
     pub kofi: &'static str,
+    // Update and the save states' re-stamp
+    pub update_title: &'static str,
+    pub update_head: &'static str,
+    pub update_info: &'static str,
+    pub update_latest: &'static str,
+    pub update_checking: &'static str,
+    pub update_out: &'static str,
+    pub update_after: &'static str,
+    pub update_code_changed: &'static str,
+    pub update_restamp_one: &'static str,
+    pub update_restamp_many: &'static str,
+    pub update_old_one: &'static str,
+    pub update_old_many: &'static str,
+    pub update_rebuild: &'static str,
+    pub update_memcard: &'static str,
+    pub update_no_notes: &'static str,
+    pub update_downloading: &'static str,
+    pub update_copying: &'static str,
+    pub update_placing: &'static str,
+    pub update_later: &'static str,
+    pub update_not_now: &'static str,
+    pub update_and_restamp: &'static str,
+    pub update_test: &'static str,
+    pub update_reopen: &'static str,
+    pub err_no_release: &'static str,
+    pub err_unreachable: &'static str,
+    pub err_no_version: &'static str,
+    pub err_no_package: &'static str,
+    pub err_signature: &'static str,
+    pub err_download: &'static str,
+    pub err_cancelled: &'static str,
+    pub err_bad_signature: &'static str,
+    pub err_unpack: &'static str,
+    pub err_no_list: &'static str,
+    pub err_replace: &'static str,
+    pub err_write: &'static str,
+    pub err_states_copy: &'static str,
+    pub err_states_place: &'static str,
+    pub net_no_answer: &'static str,
+    pub net_no_internet: &'static str,
+    pub net_status: &'static str,
+    pub net_stopped: &'static str,
+    pub net_only_https: &'static str,
+    pub net_bad_address: &'static str,
+    pub restamp_menu: &'static str,
+    pub restamp_h2: &'static str,
+    pub restamp_lead: &'static str,
+    pub restamp_done_lead: &'static str,
+    pub restamp_progress: &'static str,
+    pub restamp_stopped: &'static str,
+    pub restamped_one: &'static str,
+    pub restamped_many: &'static str,
+    pub restamped_old: &'static str,
+    pub restamped_failed: &'static str,
+    pub open_copy: &'static str,
+    pub open_copy_note: &'static str,
+    pub put_back: &'static str,
+    pub put_back_note: &'static str,
+    pub no_copy: &'static str,
+    pub put_back_one: &'static str,
+    pub put_back_many: &'static str,
+    pub test_no_write: &'static str,
 }
 
 pub static EN: Text = Text {
@@ -332,6 +479,67 @@ pub static EN: Text = Text {
     shortcut_failed: "The Start menu shortcut could not be made",
     entry_failed: "Windows did not take the entry in Installed apps",
     kofi: "Buy me a coffee",
+    update_title: "Update",
+    update_head: "Update {name} to {v}",
+    update_info: "You have {v}. Download: {size}. Your saves and settings stay as they are.",
+    update_latest: "You have the newest version",
+    update_checking: "Looking for a new version…",
+    update_out: "Version {v} is out",
+    update_after: "Then the launcher opens again and puts the game together on this PC once more (about a minute; a few when the code generator changed). The package is signed: nothing else is taken.",
+    update_code_changed: "This version changes the game's code.",
+    update_restamp_one: "- 1 save state gets the new version's mark, so it keeps loading. A copy goes to backup_states, in your Saves folder, first.",
+    update_restamp_many: "- {n} save states get the new version's mark, so they keep loading. A copy of each one goes to backup_states, in your Saves folder, first.",
+    update_old_one: "- 1 save state from an older version will not load any more. It stays in that copy.",
+    update_old_many: "- {n} save states from an older version will not load any more. They stay in that copy.",
+    update_rebuild: "- Then the game is built again on this PC (a few minutes), and its areas compile again in the background while you play.",
+    update_memcard: "Your memory card saves are not affected.",
+    update_no_notes: "No notes for this version.",
+    update_downloading: "Downloading…",
+    update_copying: "Copying your save states…",
+    update_placing: "Putting the new files in place…",
+    update_later: "Later",
+    update_not_now: "Not now",
+    update_and_restamp: "Update and re-stamp",
+    update_test: "Test run: nothing is downloaded",
+    update_reopen: "The new version is in place. Open the launcher again.",
+    err_no_release: "No version has been published yet.",
+    err_unreachable: "Could not reach GitHub ({why}).",
+    err_no_version: "The newest release has no version number.",
+    err_no_package: "Version {v} is out, but its Windows package is not there yet.",
+    err_signature: "The signature could not be downloaded ({why}).",
+    err_download: "The download stopped ({why}). Nothing was changed.",
+    err_cancelled: "The download was cancelled. Nothing was changed.",
+    err_bad_signature: "The package's signature does not match: it was not installed. Nothing was changed.",
+    err_unpack: "The package could not be unpacked. Nothing was changed.",
+    err_no_list: "The package has no file list. Nothing was changed.",
+    err_replace: "Could not replace {file} (is the game or a file in the folder open?). Nothing was changed.",
+    err_write: "Could not write {file}. Nothing was changed.",
+    err_states_copy: "Your save states could not be copied to {dir} (is the disk full?). Nothing was changed.",
+    err_states_place: "The copy of your save states could not be put in {dir}. Nothing was changed.",
+    net_no_answer: "the server did not answer",
+    net_no_internet: "no internet connection",
+    net_status: "server answered {n}",
+    net_stopped: "the connection dropped",
+    net_only_https: "only https",
+    net_bad_address: "bad address",
+    restamp_menu: "Re-stamp states ({n})",
+    restamp_h2: "Re-stamping your save states",
+    restamp_lead: "A save state carries the mark of the version that made it, and this version changed the game's code. Yours get the new mark so they keep loading. A copy of each one is in backup_states, in your Saves folder.",
+    restamp_done_lead: "A save state carries the mark of the version that made it, and this version changed the game's code. Yours now have the new mark, so they keep loading. The copy from before is in backup_states, in your Saves folder.",
+    restamp_progress: "{x} of {y}",
+    restamp_stopped: "Re-stamping stopped. The rest is done the next time the launcher opens.",
+    restamped_one: "1 save state re-stamped",
+    restamped_many: "{n} save states re-stamped",
+    restamped_old: "{n} from an older version kept in the copy",
+    restamped_failed: "{n} could not be written (the copy has them)",
+    open_copy: "Open the copy",
+    open_copy_note: "The save states as they were before this update.",
+    put_back: "Put the copy back",
+    put_back_note: "Puts the copied save states back (for the version before this one). A state saved again since is kept.",
+    no_copy: "There is no copy",
+    put_back_one: "1 save state put back as it was",
+    put_back_many: "{n} save states put back as they were",
+    test_no_write: "Test run: nothing is written",
 };
 
 pub static PT: Text = Text {
@@ -476,6 +684,67 @@ pub static PT: Text = Text {
     shortcut_failed: "Não deu para criar o atalho no menu Iniciar",
     entry_failed: "O Windows não aceitou a entrada em Aplicativos instalados",
     kofi: "Me pague um café",
+    update_title: "Atualização",
+    update_head: "Atualizar {name} para a {v}",
+    update_info: "Você tem a {v}. Download: {size}. Seus saves e configurações ficam como estão.",
+    update_latest: "Você já tem a versão mais nova",
+    update_checking: "Procurando uma versão nova…",
+    update_out: "Saiu a versão {v}",
+    update_after: "Depois o launcher abre de novo e monta o jogo no seu PC outra vez (cerca de um minuto; alguns quando o gerador de código mudou). O pacote é assinado: nada além dele é aceito.",
+    update_code_changed: "Esta versão muda o código do jogo.",
+    update_restamp_one: "- 1 save state recebe a marca da versão nova e continua carregando. Antes, uma cópia vai para backup_states, na sua pasta de saves.",
+    update_restamp_many: "- {n} save states recebem a marca da versão nova e continuam carregando. Antes, uma cópia de cada um vai para backup_states, na sua pasta de saves.",
+    update_old_one: "- 1 save state de uma versão mais antiga não vai mais carregar. Ele fica nessa cópia.",
+    update_old_many: "- {n} save states de uma versão mais antiga não vão mais carregar. Eles ficam nessa cópia.",
+    update_rebuild: "- Depois o jogo é montado de novo neste PC (alguns minutos), e as áreas voltam a compilar em segundo plano enquanto você joga.",
+    update_memcard: "Os saves do memory card não são afetados.",
+    update_no_notes: "Sem notas para esta versão.",
+    update_downloading: "Baixando…",
+    update_copying: "Copiando seus save states…",
+    update_placing: "Colocando os arquivos novos no lugar…",
+    update_later: "Depois",
+    update_not_now: "Agora não",
+    update_and_restamp: "Atualizar e remarcar",
+    update_test: "Teste: nada é baixado",
+    update_reopen: "A versão nova já está no lugar. Abra o launcher de novo.",
+    err_no_release: "Nenhuma versão foi publicada ainda.",
+    err_unreachable: "Não deu para falar com o GitHub ({why}).",
+    err_no_version: "A versão mais nova está sem número.",
+    err_no_package: "A versão {v} saiu, mas o pacote para Windows ainda não está lá.",
+    err_signature: "Não deu para baixar a assinatura ({why}).",
+    err_download: "O download parou ({why}). Nada foi alterado.",
+    err_cancelled: "O download foi cancelado. Nada foi alterado.",
+    err_bad_signature: "A assinatura do pacote não confere: ele não foi instalado. Nada foi alterado.",
+    err_unpack: "Não deu para abrir o pacote. Nada foi alterado.",
+    err_no_list: "O pacote está sem a lista de arquivos. Nada foi alterado.",
+    err_replace: "Não deu para substituir {file} (o jogo ou um arquivo da pasta está aberto?). Nada foi alterado.",
+    err_write: "Não deu para gravar {file}. Nada foi alterado.",
+    err_states_copy: "Não deu para copiar seus save states para {dir} (o disco está cheio?). Nada foi alterado.",
+    err_states_place: "Não deu para pôr a cópia dos save states em {dir}. Nada foi alterado.",
+    net_no_answer: "o servidor não respondeu",
+    net_no_internet: "sem conexão com a internet",
+    net_status: "o servidor respondeu {n}",
+    net_stopped: "a conexão caiu",
+    net_only_https: "só https",
+    net_bad_address: "endereço inválido",
+    restamp_menu: "Remarcar states ({n})",
+    restamp_h2: "Remarcando seus save states",
+    restamp_lead: "Um save state leva a marca da versão que o criou, e esta versão mudou o código do jogo. Os seus recebem a marca nova para continuar carregando. Uma cópia de cada um fica em backup_states, na sua pasta de saves.",
+    restamp_done_lead: "Um save state leva a marca da versão que o criou, e esta versão mudou o código do jogo. Os seus já têm a marca nova e continuam carregando. A cópia de antes fica em backup_states, na sua pasta de saves.",
+    restamp_progress: "{x} de {y}",
+    restamp_stopped: "A remarcação parou. O resto é feito na próxima vez que o launcher abrir.",
+    restamped_one: "1 save state remarcado",
+    restamped_many: "{n} save states remarcados",
+    restamped_old: "{n} de uma versão mais antiga ficaram na cópia",
+    restamped_failed: "{n} não puderam ser gravados (estão na cópia)",
+    open_copy: "Abrir a cópia",
+    open_copy_note: "Os save states como estavam antes desta atualização.",
+    put_back: "Restaurar a cópia",
+    put_back_note: "Volta os save states copiados (para a versão anterior). Um state salvo de novo depois disso é mantido.",
+    no_copy: "Não há cópia",
+    put_back_one: "1 save state restaurado como estava",
+    put_back_many: "{n} save states restaurados como estavam",
+    test_no_write: "Teste: nada é gravado",
 };
 
 #[cfg(test)]
@@ -488,5 +757,16 @@ mod tests {
         assert_eq!(size_text(1932735283, Lang::Pt), "1,8 GB");
         assert_eq!(size_text(1932735283, Lang::En), "1.8 GB");
         assert_eq!(size_text(5 << 20, Lang::En), "5 MB");
+    }
+
+    #[test]
+    fn kit_lines() {
+        let pt = |s| kit_text(s, Lang::Pt);
+        assert_eq!(pt("Compiling the game"), "Compilando o jogo");
+        assert_eq!(pt("Compiling the game's areas (3 of 31)"), "Compilando as áreas do jogo (3 de 31)");
+        assert_eq!(pt("Compiling a.c failed (code 1). The details are in the log."), "A compilação de a.c falhou (código 1). Os detalhes estão no log.");
+        assert_eq!(pt("The install stopped: no space"), "A instalação parou: no space");
+        assert_eq!(pt("overlays 12/31"), "overlays 12/31");
+        assert_eq!(kit_text("Done", Lang::En), "Done");
     }
 }

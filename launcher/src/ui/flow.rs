@@ -40,6 +40,14 @@ pub enum Act {
     ClashCancel,
     ClashBoth,
     ClashSwap,
+    UpdateLater,
+    UpdateGo,
+    RestampCancel,
+    RestampContinue,
+    RestampBack,
+    RestampRetry,
+    OpenCopy,
+    PutBack,
 }
 
 impl Act {
@@ -100,6 +108,8 @@ pub enum Modal {
     Message { title: &'static str, text: SharedString },
     /// A Controls key that another row of the tab already has.
     KeyClash { tab: usize, row: usize, other: usize, sc: i32, mods: i32, takes: bool },
+    /// The new release (updating.rs).
+    Update,
 }
 
 struct Running {
@@ -184,6 +194,7 @@ impl LauncherView {
                 }
                 Modal::Message { .. } => vec![Act::MessageOk],
                 Modal::KeyClash { .. } => vec![Act::ClashCancel, Act::ClashBoth, Act::ClashSwap],
+                Modal::Update => self.update_acts(),
             };
         }
         if self.flow.launching {
@@ -212,6 +223,7 @@ impl LauncherView {
                     Phase::Done(_) => vec![Act::Finish],
                 },
             },
+            Screen::Restamp => self.restamp_acts(),
             _ => vec![],
         }
     }
@@ -257,6 +269,7 @@ impl LauncherView {
             let cancel = match self.flow.modal {
                 Some(Modal::Message { .. }) => Act::MessageOk,
                 Some(Modal::KeyClash { .. }) => Act::ClashCancel,
+                Some(Modal::Update) => Act::UpdateLater,
                 _ => Act::UninstallCancel,
             };
             return self.act(cancel, cx);
@@ -272,6 +285,7 @@ impl LauncherView {
                 self.flow.act_focus = 1;
             }
             (Screen::Setup, ..) => self.act(Act::Back, cx),
+            (Screen::Restamp, ..) => self.restamp_leave(),
             _ => self.screen = Screen::Title,
         }
     }
@@ -304,7 +318,7 @@ impl LauncherView {
                 self.flow.install_step = self.flow.player.needs_install(&self.game);
                 self.flow.install = Install::new(Phase::Ready);
                 self.screen = Screen::Title;
-                self.build_menu();
+                self.rescan_states();
             }
             Act::Uninstall => {
                 self.flow.modal = Some(Modal::Uninstall { delete_all: false });
@@ -325,6 +339,11 @@ impl LauncherView {
             Act::UninstallGo => self.uninstall_now(cx),
             Act::MessageOk | Act::ClashCancel => self.flow.modal = None,
             Act::ClashBoth | Act::ClashSwap => self.resolve_clash(act == Act::ClashSwap, cx),
+            Act::UpdateLater => self.update_later(),
+            Act::UpdateGo => self.update_go(cx),
+            Act::RestampCancel | Act::RestampContinue | Act::RestampBack | Act::RestampRetry | Act::OpenCopy | Act::PutBack => {
+                self.restamp_act(act, cx)
+            }
         }
     }
 
@@ -529,6 +548,12 @@ impl LauncherView {
             if self.flow.quit_after_install {
                 println!("install ok: {}", p.game_exe.as_ref().unwrap().display());
                 cx.quit();
+            } else if crate::states::pending(&p.game_dir).hash != 0 {
+                // the update's save states are renewed once the new game is built
+                self.flow.install = Install::new(Phase::Ready);
+                self.flow.install_step = self.flow.player.needs_install(&self.game);
+                self.restamp_start(false, cx);
+                self.build_menu();
             }
         } else {
             let why = self.flow.install.error.take().unwrap_or_else(|| self.text().install_stopped.into());
@@ -627,7 +652,8 @@ impl LauncherView {
         }
         self.flow.launching = false;
         self.flow.player.load(&self.game);
-        self.build_menu();
+        // the game may have saved states
+        self.rescan_states();
         platform::show_window(self.flow.hwnd, true);
         let text = fill(self.text().closed_early, &[("code", &code.to_string())]);
         self.flow.modal = Some(Modal::Message { title: self.text().cant_play, text: text.into() });
@@ -684,11 +710,15 @@ impl LauncherView {
     pub(super) fn build_menu(&mut self) {
         let p = &self.flow.player;
         let first = if !p.setup_done() || p.needs_install(&self.game) { MenuItem::Install } else { MenuItem::Play };
+        let restamp = self.upd.installed > 0 && !p.needs_install(&self.game);
         let mut menu = vec![first, MenuItem::Settings, MenuItem::Controls, MenuItem::LauncherArt];
         if self.game.manual.is_some() {
             menu.push(MenuItem::Manual);
         }
-        if self.game.update.is_some() {
+        if restamp {
+            menu.push(MenuItem::Restamp);
+        }
+        if self.offers_update() {
             menu.push(MenuItem::Update);
         }
         menu.extend([MenuItem::More, MenuItem::Quit]);
@@ -709,9 +739,23 @@ impl LauncherView {
         } else if p.rebuild.is_some() && p.disc_ok() && self.flow.install_step {
             // an update brought new code: build it before anything else
             self.install_start(cx);
+        } else if p.rebuild.is_none() && p.game_exe.is_some() && crate::states::pending(&p.game_dir).hash != 0 && !p.dry_run {
+            // a re-stamp that was interrupted
+            self.restamp_start(false, cx);
         } else if play && p.disc_ok() {
             self.launch(cx);
         }
+        self.rescan_states();
+        // not for a --uninstall or --install run, and not over the first setup
+        // a test run asks only the --update-api server, and downloads nothing
+        let ask = self.offers_update() && (!self.flow.player.dry_run || self.upd.api.is_some());
+        if ask && self.screen != Screen::Setup && !self.flow.launching {
+            self.check_start(false, cx);
+        }
+    }
+
+    pub(super) fn game_running(&self) -> bool {
+        self.flow.game_run.is_some()
     }
 
     /// `--install CUE`: the first setup from this disc, then quit with how it went.
@@ -785,6 +829,7 @@ impl LauncherView {
                     self.show_face_capture();
                 }
             }
+            14..=18 => self.show_update_state(n),
             _ => {}
         }
     }

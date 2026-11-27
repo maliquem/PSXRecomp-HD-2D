@@ -23,7 +23,9 @@ values = [ { id = "en", label = "English" }, { id = "pt-BR", label = "Português
 
 [update]
 repo = "maliquem/Wyrmbreath-IV"
-key = "launcher/update-key.pub"
+# shortcut: absolute path while the launcher lives in the framework; relative to
+# the game's launcher folder once it moves there (step 7)
+key = "K:/src/BreathOfFire4Recomp/launcher/assets/update-key.pub"
 
 [achievements]
 ra_game_id = 0

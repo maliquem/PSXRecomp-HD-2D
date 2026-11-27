@@ -43,6 +43,13 @@ fn main() {
     let option_sources: Vec<PathBuf> = cfg.options.sources.iter().map(|s| resolve(s, "options.sources")).collect();
     let controls_pt = resolve(&cfg.controls.pt, "controls.pt");
     let controls = resolve(&cfg.controls.adapter, "controls.adapter");
+    // the release's public key: X||Y of P-256, as tools/update-key.ps1 writes it
+    let key = cfg.update.as_ref().map(|u| resolve(&u.key, "update.key"));
+    if let Some(k) = &key {
+        let n = std::fs::metadata(k).unwrap().len();
+        assert!(n == 64, "update.key = {}: {n} bytes, a P-256 public key has 64", k.display());
+    }
+    let key = key.map_or_else(|| "&[]".to_owned(), |k| format!("include_bytes!({k:?})"));
     let control_sources: Vec<PathBuf> = cfg.controls.sources.iter().map(|s| resolve(s, "controls.sources")).collect();
 
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -52,7 +59,8 @@ fn main() {
          pub const FONT_DISPLAY: &[u8] = include_bytes!({:?});\n\
          pub const FONT_BODY: &[u8] = include_bytes!({:?});\n\
          pub const OPTIONS_PT: &str = include_str!({:?});\n\
-         pub const CONTROLS_PT: &str = include_str!({:?});\n",
+         pub const CONTROLS_PT: &str = include_str!({:?});\n\
+         pub const UPDATE_KEY: &[u8] = {key};\n",
         out.join("game.toml"),
         display,
         body,

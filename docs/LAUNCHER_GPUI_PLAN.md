@@ -420,6 +420,16 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
 4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma
    mensagem assinada e mesma chave, reabre com `--updated`; teste com
    `--update-api` num servidor local (selftest update).
+   *Feito (2026-11-26):* `update.rs` (o release, a assinatura, o download e a
+   troca dos arquivos, que volta atrás se um arquivo falhar) e `ui/updating.rs`
+   (o diálogo, a pergunta dos states, a janela de remarcar, "Remarcar states" no
+   menu). A janela não fecha enquanto os arquivos são trocados. As frases do
+   `progress.txt` do kit do BoF4 aparecem em português (`kit_text`; as de um kit
+   novo entram ali, e uma frase desconhecida aparece em inglês). O selftest
+   `update` imprime a mesma linha do antigo; o caminho com o servidor local está
+   nos testes de `update.rs`, com chave própria do teste. As notas da versão
+   mostram só as nove primeiras linhas, e "Restaurar a cópia" copia na própria
+   thread da janela.
 5. **Manual:** markdown en/pt (componente de markdown do gpui-kit, ou
    `pulldown-cmark` se ele não servir).
 6. **O resto:** Conquistas e conta (RetroAchievements), Saves e backup, Steam e

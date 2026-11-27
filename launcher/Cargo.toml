@@ -22,6 +22,11 @@ toml_edit = "0.25"
 md-5 = "0.10"
 serde_json = "1"
 windows-registry = "0.6"
+# Update: Windows' certificates and proxy; the release's ECDSA P-256 signature; its zip
+ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 # the window's HWND (hidden while the game runs, owner of the file dialog); gpui-kit already pulls it
 raw-window-handle = "0.6"
 windows = { version = "0.62", features = [

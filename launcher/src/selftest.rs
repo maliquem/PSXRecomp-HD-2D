@@ -8,10 +8,11 @@
 //!   controls [DIR]    keybinds.ini / config.ini through the framework C (DIR or --game-dir)
 //!   restamp DIR       DIR: an empty test folder (save states made up there)
 //!   restamp-dir SAVES a copy of a Saves folder; --game-dir holds update_manifest.txt
+//!   update ZIP        a release zip with its .sig beside it; --game-dir: its VERSION
 
 use crate::game::GameConfig;
 use crate::options::{self, Loaded, Options};
-use crate::{disc, files, states, userdata};
+use crate::{disc, files, states, update, userdata};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -56,11 +57,25 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
         }
         "restamp" => selftest_restamp(Path::new(arg.unwrap_or_default())),
         "restamp-dir" => selftest_restamp_dir(Path::new(arg.unwrap_or_default()), dir),
+        "update" => selftest_update(game, arg.unwrap_or_default(), &dir.to_string_lossy()),
         _ => {
             println!("unknown selftest {what}");
             2
         }
     }
+}
+
+/// The release signature against the key built in, and the version order.
+fn selftest_update(game: &GameConfig, zip: &str, version: &str) -> i32 {
+    let hex = update::sha256_file(Path::new(zip)).unwrap_or_default();
+    let sig = fs::read(format!("{zip}.sig")).unwrap_or_default();
+    println!(
+        "sha256={hex} signed={} newer(1.1.0>1.0.0)={} newer(v1.0.0>1.0.0)={}",
+        update::signed(crate::game::UPDATE_KEY, &game.game.name, version, &hex, &sig) as i32,
+        update::newer("1.1.0", "1.0.0") as i32,
+        update::newer("v1.0.0", "1.0.0") as i32,
+    );
+    0
 }
 
 /// The Controls window as the launcher shows it, in both languages, then any
@@ -241,7 +256,7 @@ fn selftest_restamp_dir(saves: &Path, dir: &Path) -> i32 {
         s.restamp.len(),
         s.old.len(),
         copied.into_inner(),
-        e.as_ref().err().map_or("", String::as_str)
+        e.as_ref().err().map(|e| crate::ui::text::backup_error(e, crate::ui::text::Lang::En)).unwrap_or_default()
     );
     (failed > 0 || e.is_err()) as i32
 }
