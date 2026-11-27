@@ -22,6 +22,8 @@ pub struct Updater {
     /// --update-api: a test server in place of GitHub.
     pub api: Option<String>,
     checking: bool,
+    /// The menu asked: the check that is out shows its answer.
+    manual: bool,
     /// The dialog came up by itself once.
     asked: bool,
     pub release: Option<Release>,
@@ -124,7 +126,11 @@ impl LauncherView {
 
     /// `manual`: asked from the menu, so every answer is shown.
     pub(super) fn check_start(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if self.upd.checking || self.upd.busy() || self.game.update.is_none() {
+        if self.upd.busy() || self.game.update.is_none() {
+            return;
+        }
+        self.upd.manual |= manual;
+        if self.upd.checking {
             return;
         }
         self.upd.checking = true;
@@ -132,12 +138,13 @@ impl LauncherView {
         watched(
             cx,
             move || update::check(&game, super::flow::version(), api.as_deref()),
-            move |view, result, cx| view.checked(result, manual, cx),
+            |view, result, cx| view.checked(result, cx),
         );
     }
 
-    fn checked(&mut self, result: Result<Check, update::Error>, manual: bool, cx: &mut Context<Self>) {
+    fn checked(&mut self, result: Result<Check, update::Error>, cx: &mut Context<Self>) {
         self.upd.checking = false;
+        let manual = std::mem::take(&mut self.upd.manual);
         if manual {
             // the answer takes the place of "Looking for a new version"
             self.flow.toast = None;
@@ -214,6 +221,10 @@ impl LauncherView {
         if self.game_running() {
             return self.show_toast(t.close_game_first, cx);
         }
+        // the install kit is reading and writing the same files
+        if self.installing() {
+            return self.show_toast(t.wait_install, cx);
+        }
         if self.flow.player.dry_run {
             return self.show_toast(t.update_test, cx);
         }
@@ -258,7 +269,7 @@ impl LauncherView {
     fn apply_start(&mut self, cx: &mut Context<Self>) {
         let Job::Confirm { manifest, scan } = std::mem::take(&mut self.upd.job) else { return };
         // asked now: the update renames the running exe
-        let Ok(me) = std::env::current_exe() else { return };
+        let me = std::env::current_exe().ok();
         let files: Vec<String> = scan.restamp.iter().chain(&scan.old).cloned().collect();
         let copied = Arc::new(AtomicUsize::new(0));
         self.upd.job = Job::Apply { total: files.len(), copied: copied.clone() };
@@ -280,16 +291,23 @@ impl LauncherView {
                 view.focus_act(Act::UpdateGo);
             }
             Ok(()) => {
-                let mut next = std::process::Command::new(&me);
-                next.arg("--updated").arg("--game-dir").arg(&view.flow.player.game_dir);
-                if let Some(api) = &view.upd.api {
-                    next.arg("--update-api").arg(api);
-                }
                 view.upd.job = Job::Idle;
-                if next.spawn().is_ok() {
+                let opened = me.is_some_and(|me| {
+                    let mut next = std::process::Command::new(me);
+                    next.arg("--updated").arg("--game-dir").arg(&view.flow.player.game_dir);
+                    if let Some(api) = &view.upd.api {
+                        next.arg("--update-api").arg(api);
+                    }
+                    next.spawn().is_ok()
+                });
+                if opened {
                     cx.quit();
                 } else {
+                    // this launcher goes on over the new files: the menu builds before it plays
                     view.upd.release = None;
+                    view.flow.player.load(&view.game);
+                    view.flow.install_step = view.flow.player.needs_install(&view.game);
+                    view.rescan_states();
                     view.flow.modal = Some(Modal::Message { title: view.text().update_title, text: view.text().update_reopen.into() });
                     view.flow.act_focus = 0;
                 }
@@ -386,6 +404,12 @@ impl LauncherView {
     /// `copy_first`: from the menu, with the installed version's mark; else the
     /// re-stamp an update left to do, its copy already made.
     pub(super) fn restamp_start(&mut self, copy_first: bool, cx: &mut Context<Self>) {
+        if self.upd.restamping() {
+            return;
+        }
+        if self.installing() {
+            return self.show_toast(self.text().wait_install, cx);
+        }
         let dir = self.flow.player.game_dir.clone();
         let pending = states::pending(&dir);
         let m = if copy_first { states::manifest_read(&dir.join("update_manifest.txt")) } else { pending.clone() };

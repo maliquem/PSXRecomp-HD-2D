@@ -754,6 +754,11 @@ impl LauncherView {
         }
     }
 
+    /// The install kit is at work.
+    pub(super) fn installing(&self) -> bool {
+        self.flow.install.process.is_some()
+    }
+
     pub(super) fn game_running(&self) -> bool {
         self.flow.game_run.is_some()
     }

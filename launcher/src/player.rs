@@ -59,15 +59,16 @@ impl Player {
             dry_run,
             ini: Ini::parse(""),
             discs: Vec::new(),
-            rebuild: kit::pending_rebuild(game_dir),
+            rebuild: None,
             game_exe: None,
         };
         p.load(game);
         p
     }
 
-    /// The ini, the discs and the game's program, read again.
+    /// The ini, the discs, the game's program and a pending rebuild, read again.
     pub fn load(&mut self, game: &GameConfig) {
+        self.rebuild = kit::pending_rebuild(&self.game_dir);
         self.ini = files::launcher_ini_load(&self.udir, game).unwrap_or_else(|_| Ini::parse(""));
         self.discs = (0..game.disc.len())
             .map(|slot| {

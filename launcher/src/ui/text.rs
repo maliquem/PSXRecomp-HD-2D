@@ -94,6 +94,7 @@ fn net_text(n: &Net, t: &Text) -> String {
         Net::Stopped => t.net_stopped.into(),
         Net::OnlyHttps => t.net_only_https.into(),
         Net::BadAddress => t.net_bad_address.into(),
+        Net::Secure => t.net_secure.into(),
         Net::Other(why) => why.clone(),
     }
 }
@@ -335,6 +336,8 @@ pub struct Text {
     pub put_back_one: &'static str,
     pub put_back_many: &'static str,
     pub test_no_write: &'static str,
+    pub wait_install: &'static str,
+    pub net_secure: &'static str,
 }
 
 pub static EN: Text = Text {
@@ -540,6 +543,8 @@ pub static EN: Text = Text {
     put_back_one: "1 save state put back as it was",
     put_back_many: "{n} save states put back as they were",
     test_no_write: "Test run: nothing is written",
+    wait_install: "Wait for the install to finish",
+    net_secure: "a secure connection could not be made",
 };
 
 pub static PT: Text = Text {
@@ -745,6 +750,8 @@ pub static PT: Text = Text {
     put_back_one: "1 save state restaurado como estava",
     put_back_many: "{n} save states restaurados como estavam",
     test_no_write: "Teste: nada é gravado",
+    wait_install: "Espere a instalação terminar",
+    net_secure: "não deu para abrir uma conexão segura",
 };
 
 #[cfg(test)]

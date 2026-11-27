@@ -44,6 +44,7 @@ pub enum Net {
     Stopped,
     OnlyHttps,
     BadAddress,
+    Secure,
     Other(String),
 }
 
@@ -122,8 +123,11 @@ fn net(e: ureq::Error) -> Net {
     match e {
         E::StatusCode(code) => Net::Status(code),
         E::Timeout(_) => Net::NoAnswer,
-        E::HostNotFound | E::ConnectionFailed => Net::NoInternet,
+        E::HostNotFound | E::ConnectionFailed | E::ConnectProxyFailed(_) => Net::NoInternet,
         E::BadUri(_) => Net::BadAddress,
+        E::Tls(_) | E::Rustls(_) => Net::Secure,
+        // a failed handshake comes out of the socket
+        E::Io(e) if e.kind() == ErrorKind::InvalidData => Net::Secure,
         E::Io(e) if e.kind() == ErrorKind::ConnectionRefused => Net::NoInternet,
         E::Io(e) if e.kind() == ErrorKind::TimedOut => Net::NoAnswer,
         e => Net::Other(e.to_string()),
@@ -134,16 +138,19 @@ fn net(e: ureq::Error) -> Net {
 fn get(url: &str, agent_name: &str) -> Result<ureq::http::Response<ureq::Body>, Net> {
     let https = allowed(url)?;
     let secs = |s| Some(Duration::from_secs(s));
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let mut config = ureq::Agent::config_builder()
         .https_only(https) // a redirect never leaves https
         .user_agent(agent_name)
         .timeout_resolve(secs(10))
         .timeout_connect(secs(10))
         .timeout_recv_response(secs(30))
         .timeout_per_read(secs(30)) // a stalled download, however big it is
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-        .build()
-        .into();
+        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build());
+    if !https {
+        // this machine's test server is never behind the proxy
+        config = config.proxy(None);
+    }
+    let agent: ureq::Agent = config.build().into();
     agent.get(url).header("Accept", "application/vnd.github+json, */*").call().map_err(net)
 }
 

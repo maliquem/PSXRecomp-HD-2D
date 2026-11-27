@@ -147,6 +147,43 @@ fn a_failed_apply_puts_every_file_back() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The launcher's own exe is among the files replaced while it runs.
+#[test]
+fn a_running_exe_is_replaced() {
+    let g = game();
+    let dir = temp("running");
+    fs::copy(r"C:\Windows\System32\PING.EXE", dir.join("launcher.exe")).unwrap();
+    put(&unpacked(&g, &dir), LIST, "launcher.exe\n");
+    put(&unpacked(&g, &dir), "launcher.exe", "new");
+    let mut running = std::process::Command::new(dir.join("launcher.exe"))
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let result = apply(&g, &dir);
+    let still = running.try_wait().unwrap().is_none();
+    let _ = running.kill();
+    let _ = running.wait();
+    assert!(still, "the exe had ended: nothing was tested");
+    assert_eq!(result, Ok(()));
+    assert_eq!(get_text(&dir, "launcher.exe").as_deref(), Some("new"));
+    assert!(dir.join("update\\previous\\launcher.exe").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A server that does not speak TLS: the failure has its own sentence.
+#[test]
+fn a_failed_secure_connection_is_named() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else { return };
+        let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
+        let _ = std::io::copy(&mut stream, &mut std::io::sink());
+    });
+    assert_eq!(read(&url, "test", 64), Err(Net::Secure));
+}
+
 /// A local server for `answers` (path, body), as --update-api's.
 fn serve(listener: TcpListener, answers: Vec<(&'static str, Vec<u8>)>) {
     std::thread::spawn(move || {
