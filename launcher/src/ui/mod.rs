@@ -229,14 +229,13 @@ impl LauncherView {
 
     pub fn nav(&mut self, input: Nav, cx: &mut Context<Self>) {
         if input == Nav::Start {
-            // the old launchers' START: Play on the title, Next in the setup, else Confirm
+            // the old launchers' START: Play on the title, Next in the setup, nothing
+            // with a dialog open (it would press Stop while the disc is made)
             let free = self.flow.modal.is_none() && !self.flow.launching;
             if free && self.screen == Screen::Title {
                 self.activate(self.menu[0], cx);
             } else if free && self.screen == Screen::Setup && self.acts().contains(&flow::Act::Next) {
                 self.act(flow::Act::Next, cx);
-            } else {
-                return self.nav(Nav::Confirm, cx);
             }
             cx.notify();
             return;

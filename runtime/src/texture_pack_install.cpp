@@ -77,10 +77,12 @@ extern "C" int gpu_hd_textures_validate_install(const char* input,const char* ga
             if(!in.read(reinterpret_cast<char*>(encoded.data()),encoded.size())||!texture_image_decode(encoded.data(),encoded.size(),TEXTURE_IMAGE_DEFAULT_DECODED_BUDGET,image,diagnostic))throw std::runtime_error("Invalid image "+psx_path::utf8(entry.path().filename())+": "+diagnostic);
             if(image.width%key.width||image.height%key.height||image.width/key.width!=image.height/key.height)throw std::runtime_error("Replacement image has an incompatible scale: "+psx_path::utf8(entry.path().filename()));
         }
-        if(!count){say("No texture pack installed");return 0;}
-        if(count!=info.replacement_count)throw std::runtime_error("Incomplete or aliased pack: replacement/image counts differ.");
         const std::string path=psx_path::utf8(fs::absolute(root));
         if(!resolved||path.size()+1>resolved_cap)throw std::runtime_error("Selected path is too long.");
-        std::snprintf(resolved,resolved_cap,"%s",path.c_str());say("Installed - "+std::to_string(count)+" validated images; target "+std::string(game)+". Asset coverage depends on the pack.");return 1;
+        // An empty pack also names its folder (the caller keeps it for dumping).
+        std::snprintf(resolved,resolved_cap,"%s",path.c_str());
+        if(!count){say("No texture pack installed");return 0;}
+        if(count!=info.replacement_count){resolved[0]=0;throw std::runtime_error("Incomplete or aliased pack: replacement/image counts differ.");}
+        say("Installed - "+std::to_string(count)+" validated images; target "+std::string(game)+". Asset coverage depends on the pack.");return 1;
     }catch(const std::exception& e){say(std::string("Not installed - ")+e.what());return 0;}
 }

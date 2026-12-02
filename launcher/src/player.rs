@@ -74,7 +74,8 @@ impl Player {
             .map(|slot| {
                 let mut cue = PathBuf::from(self.ini.get("disc", &cue_key(slot)).unwrap_or(""));
                 if slot == 0 && cue.as_os_str().is_empty() {
-                    cue = files::disc_path_load(&self.udir).unwrap_or_default();
+                    // never the Mods copy the game was last given: that is no stock disc
+                    cue = files::disc_path_load(&self.udir).filter(|c| !crate::hacks::is_copy(c)).unwrap_or_default();
                 }
                 Disc { check: disc_in_slot(game, &cue, slot), cue }
             })

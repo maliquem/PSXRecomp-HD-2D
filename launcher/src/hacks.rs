@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 
 pub const TOOL: &str = "bof4_hackdisc.exe";
+/// The image's name, as bof4_hackdisc.exe writes it (its k_hacked_name).
 pub const HACKED_NAME: &str = "Breath of Fire IV (hacks)";
 /// The Japanese disc gives Uncensored its 3rd scene.
 pub const JP_SERIAL: &str = "SLPS-02728";
@@ -141,9 +142,15 @@ fn scan(dir: &Path, depth: u32, f: &mut Files) {
     }
 }
 
-/// The patches folder: `[hacks] folder`, else mods\Hacks in the game folder.
+/// The patches folder: `[hacks] folder`, else mods\Patches in the game folder
+/// (mods\Hacks, the old launchers' name, while only that one exists).
 pub fn folder(ini: &Ini, game_dir: &Path) -> PathBuf {
-    ini.get("hacks", "folder").filter(|f| !f.is_empty()).map_or_else(|| game_dir.join("mods").join("Hacks"), PathBuf::from)
+    if let Some(f) = ini.get("hacks", "folder").filter(|f| !f.is_empty()) {
+        return PathBuf::from(f);
+    }
+    let mods = game_dir.join("mods");
+    let old = mods.join("Hacks");
+    if old.is_dir() && !mods.join("Patches").is_dir() { old } else { mods.join("Patches") }
 }
 
 /// Looks through the patches folder and the folders in it; the Japanese disc
@@ -199,8 +206,14 @@ impl Choice {
     }
 }
 
+/// Where the image with the patches is made: mods\Disc in the game folder.
 pub fn hacked_dir(game_dir: &Path) -> PathBuf {
-    game_dir.join("hacks")
+    game_dir.join("mods").join("Disc")
+}
+
+/// A disc image made by the Mods (here or by the old launchers): never a stock disc.
+pub fn is_copy(cue: &Path) -> bool {
+    cue.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(HACKED_NAME))
 }
 
 pub fn hacked_cue(game_dir: &Path) -> PathBuf {
@@ -223,10 +236,14 @@ pub fn ready(ini: &Ini, c: &Choice, stock_cue: &Path, game_dir: &Path, serials: 
     ini.get("hacks", "built") == Some(stamp(c, stock_cue).as_str()) && cue.is_file() && check_disc(&cue, serials).status == Status::Ok
 }
 
-/// The image is not kept without patches (650 MB).
+/// The image is not kept without patches (650 MB); nor the one the old
+/// launchers made in the game folder's hacks folder.
 pub fn remove_image(game_dir: &Path) {
-    let _ = std::fs::remove_file(hacked_dir(game_dir).join(format!("{HACKED_NAME}.bin")));
-    let _ = std::fs::remove_file(hacked_cue(game_dir));
+    for dir in [hacked_dir(game_dir), game_dir.join("hacks")] {
+        for ext in ["bin", "cue"] {
+            let _ = std::fs::remove_file(dir.join(format!("{HACKED_NAME}.{ext}")));
+        }
+    }
 }
 
 #[derive(Default)]

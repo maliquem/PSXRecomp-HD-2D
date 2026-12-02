@@ -152,6 +152,47 @@ pub fn pack_reason(why: &str, lang: Lang) -> String {
     }
 }
 
+/// bof4_hackdisc.exe's fixed sentences in the player's language (and with
+/// "patches" for its "hacks"); anything else stays as it came.
+pub fn tool_reason(why: &str, lang: Lang) -> String {
+    let pt = lang == Lang::Pt;
+    let whole: &[(&str, &str, &str)] = &[
+        ("The disc does not match the hacks (file count).", "The disc does not match the patches (file count).", "O disco não bate com os patches (número de arquivos)."),
+        ("The Japanese disc could not be read.", "", "Não deu para ler o disco japonês."),
+        ("The game disc could not be read.", "", "Não deu para ler o disco do jogo."),
+        ("The disc could not be read.", "", "Não deu para ler o disco."),
+        ("The Better Descriptions patch (.ppf) could not be read.", "", "Não deu para ler o patch Descrições melhores (.ppf)."),
+        ("Could not write the new disc image (is the disk full?).", "", "Não deu para gravar a cópia do disco (o disco do PC está cheio?)."),
+        ("Could not write the new disc image.", "", "Não deu para gravar a cópia do disco."),
+        ("Could not write the new disc's .cue file.", "", "Não deu para gravar o .cue da cópia do disco."),
+        ("The new disc image could not be read back.", "", "Não deu para ler de volta a cópia do disco."),
+        ("The Uncensored patch files were not found.", "", "Os arquivos do Sem censura + Scan não foram achados."),
+        ("The Dengeki Store patch files were not found.", "", "Os arquivos da Loja Dengeki não foram achados."),
+        ("The Better Descriptions patch was not found.", "", "O patch Descrições melhores não foi achado."),
+        ("The subtitled opening patch was not found.", "", "O patch da Abertura legendada não foi achado."),
+    ];
+    if let Some((_, en, pt_text)) = whole.iter().find(|(from, _, _)| *from == why) {
+        return if pt { (*pt_text).into() } else if en.is_empty() { why.into() } else { (*en).into() };
+    }
+    if !pt {
+        return why.into();
+    }
+    let middle = |start: &str, end: &str| why.strip_prefix(start).and_then(|r| r.strip_suffix(end)).map(str::to_owned);
+    if let Some(x) = middle("The disc has no ", ".") {
+        format!("O disco não tem {x}.")
+    } else if let Some(x) = middle("Could not read ", ".") {
+        format!("Não deu para ler {x}.")
+    } else if let Some(x) = middle("Could not make the folder ", ".") {
+        format!("Não deu para criar a pasta {x}.")
+    } else if let Some(x) = middle("The new disc image does not match its own file table (", ").") {
+        format!("A cópia do disco não bate com a própria tabela de arquivos ({x}).")
+    } else if let Some(x) = why.strip_suffix(": unexpected size.") {
+        format!("{x}: tamanho inesperado.")
+    } else {
+        why.into()
+    }
+}
+
 /// Why a transfer failed, for inside a sentence.
 fn net_text(n: &Net, t: &Text) -> String {
     match n {
@@ -1509,6 +1550,15 @@ mod tests {
         assert_eq!(size_text(1932735283, Lang::Pt), "1,8 GB");
         assert_eq!(size_text(1932735283, Lang::En), "1.8 GB");
         assert_eq!(size_text(5 << 20, Lang::En), "5 MB");
+    }
+
+    #[test]
+    fn tool_reasons() {
+        assert_eq!(tool_reason("The disc does not match the hacks (file count).", Lang::En), "The disc does not match the patches (file count).");
+        assert_eq!(tool_reason("The disc could not be read.", Lang::En), "The disc could not be read.");
+        assert_eq!(tool_reason("GAME.EMI: unexpected size.", Lang::Pt), "GAME.EMI: tamanho inesperado.");
+        assert_eq!(tool_reason("The disc has no /BIN/X.EMI.", Lang::Pt), "O disco não tem /BIN/X.EMI.");
+        assert_eq!(tool_reason("something new", Lang::Pt), "something new");
     }
 
     #[test]

@@ -148,6 +148,7 @@ impl LauncherView {
         self.screen = Screen::Achievements;
         self.flow.act_focus = 0;
         self.ra_load();
+        self.mods_look();
         if self.ra.signed_in() && self.ra.set.is_none() {
             self.ra_refresh(cx);
         }

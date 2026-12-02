@@ -6,7 +6,7 @@
 
 use super::flow::{Act, Modal, Step};
 use super::panels::{Kind, progress_bar, window_frame};
-use super::text::{fill, pack_reason};
+use super::text::{fill, pack_reason, tool_reason};
 use super::theme::{Palette, pixel_size};
 use super::{LauncherView, Screen};
 use crate::hacks::{self, Choice, Hack};
@@ -39,7 +39,7 @@ pub struct ModsState {
     /// None while the pack is being checked.
     check: Option<Check>,
     /// The disc being made, and Play after it.
-    pub(super) building: Option<(Arc<hacks::Progress>, bool)>,
+    pub(super) building: Option<Arc<hacks::Progress>>,
     /// The rows of whichever Mods window is open (mods_scroll).
     scroll: ScrollHandle,
 }
@@ -73,9 +73,9 @@ impl LauncherView {
         tabs.get(self.mods.tab.min(tabs.len().saturating_sub(1))).copied().unwrap_or(Tab::Textures)
     }
 
-    /// The texture packs' game id: the first disc's serial.
+    /// The texture packs' game id: the game.toml one.
     fn game_id(&self) -> String {
-        self.game.disc.first().map(|d| d.serial.clone()).unwrap_or_default()
+        self.game.game.id.clone()
     }
 
     fn look_for_patches(&mut self) {
@@ -91,17 +91,30 @@ impl LauncherView {
         Choice::of(&self.flow.player.ini, &self.mods.files)
     }
 
-    /// What the patches on do to the achievements, when they turn them off.
+    /// What the patches on do to the achievements, and whether that is a warning.
+    fn ach_state(&self, c: &Choice) -> (&'static str, bool) {
+        let t = self.text();
+        match () {
+            _ if !c.any() => (t.mods_none, false),
+            _ if c.keeps_achievements() => (t.mods_ach_kept, false),
+            _ if c.on[2] => (t.mods_ach_dengeki, true),
+            _ => (t.mods_ach_unc, true),
+        }
+    }
+
+    /// The Achievements window's warning, when the patches on turn them off
+    /// (the patch files looked up when that window opens).
     pub(super) fn mods_ach_note(&self) -> Option<&'static str> {
         if !self.has_patches() {
             return None;
         }
-        let c = Choice::of(&self.flow.player.ini, &hacks::find(&self.flow.player.ini, &self.flow.player.game_dir));
-        let t = self.text();
-        match () {
-            _ if c.keeps_achievements() => None,
-            _ if c.on[2] => Some(t.mods_ach_dengeki),
-            _ => Some(t.mods_ach_unc),
+        let (text, warn) = self.ach_state(&self.mods_choice());
+        warn.then_some(text)
+    }
+
+    pub(super) fn mods_look(&mut self) {
+        if self.has_patches() {
+            self.look_for_patches();
         }
     }
 
@@ -136,10 +149,14 @@ impl LauncherView {
         }
         self.mods.check = None;
         cx.spawn(async move |this, cx| {
+            let asked = dir.clone();
             let got = cx.background_spawn(async move { mods::check_pack(&dir, &id) }).await;
             let _ = this.update(cx, |view, cx| {
-                view.mods.check = Some(got);
-                cx.notify();
+                // a check of a folder no longer in use (Change folder meanwhile) is dropped
+                if view.pack_dir() == asked {
+                    view.mods.check = Some(got);
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -306,7 +323,7 @@ impl LauncherView {
                 self.show_toast(t.unc_on, cx);
             }
             Act::BuildStop => {
-                if let Some((prog, _)) = &self.mods.building {
+                if let Some(prog) = &self.mods.building {
                     prog.cancel.store(true, Ordering::Relaxed);
                 }
             }
@@ -415,7 +432,7 @@ impl LauncherView {
 
     fn mods_build(&mut self, c: Choice, cx: &mut Context<Self>) {
         let prog = Arc::new(hacks::Progress::default());
-        self.mods.building = Some((prog.clone(), true));
+        self.mods.building = Some(prog.clone());
         self.flow.modal = Some(Modal::Building);
         self.flow.act_focus = 0;
         let p = &self.flow.player;
@@ -441,7 +458,7 @@ impl LauncherView {
 
     fn mods_built(&mut self, c: Choice, result: Result<PathBuf, hacks::BuildError>, cx: &mut Context<Self>) {
         let t = self.text();
-        let play = self.mods.building.take().is_some_and(|(_, play)| play);
+        self.mods.building = None;
         self.flow.modal = None;
         let p = &self.flow.player;
         let tool = hacks::TOOL;
@@ -452,10 +469,7 @@ impl LauncherView {
                 let stamp = hacks::stamp(&c, &p.discs[0].cue);
                 p.ini.set("hacks", "built", &stamp);
                 p.save(&self.game);
-                if play {
-                    self.launch(cx);
-                }
-                return;
+                return self.launch(cx);
             }
             Err(hacks::BuildError::Cancelled) => return self.show_toast(t.build_stopped, cx),
             Err(hacks::BuildError::ToolMissing) => fill(t.build_tool_missing, &[("tool", tool)]),
@@ -463,7 +477,7 @@ impl LauncherView {
             Err(hacks::BuildError::CantWrite) => fill(t.build_cant_write, &[("dir", &dir)]),
             Err(hacks::BuildError::CantStart) => fill(t.build_cant_start, &[("tool", tool)]),
             Err(hacks::BuildError::Stopped) => fill(t.build_ended, &[("tool", tool)]),
-            Err(hacks::BuildError::Tool(why)) => why,
+            Err(hacks::BuildError::Tool(why)) => tool_reason(&why, self.lang()),
         };
         self.flow.modal = Some(Modal::Message { title: t.mods, text: fill(t.build_failed, &[("why", &why)]).into() });
     }
@@ -471,7 +485,7 @@ impl LauncherView {
     /// The Building dialog: what the tool does now, and its bar.
     pub(super) fn building_body(&self, p: &Palette) -> (SharedString, Option<Stateful<Div>>) {
         let t = self.text();
-        let (phase, part) = self.mods.building.as_ref().map_or((0, 0.), |(prog, _)| {
+        let (phase, part) = self.mods.building.as_ref().map_or((0, 0.), |prog| {
             (prog.phase.load(Ordering::Relaxed).clamp(0, 3) as usize, prog.permille.load(Ordering::Relaxed) as f32 / 1000.)
         });
         let extra = div().id("building").mt(px(18.)).child(progress_bar(p, part)).child(div().mt(px(10.)).text_color(p.muted).child(t.build_note));
@@ -586,13 +600,7 @@ impl LauncherView {
     }
 
     fn ach_line(&self, p: &Palette, c: &Choice) -> Div {
-        let t = self.text();
-        let (text, warn) = match () {
-            _ if !c.any() => (t.mods_none, false),
-            _ if c.keeps_achievements() => (t.mods_ach_kept, false),
-            _ if c.on[2] => (t.mods_ach_dengeki, true),
-            _ => (t.mods_ach_unc, true),
-        };
+        let (text, warn) = self.ach_state(c);
         div().pl(px(44.)).text_color(if warn { p.warning } else { p.foreground }).child(text)
     }
 
@@ -772,7 +780,7 @@ impl LauncherView {
     /// the setup's step.
     pub(super) fn show_mods_state(&mut self, n: u32, cx: &mut Context<Self>) {
         let fake = |view: &mut Self| {
-            let d = view.flow.player.game_dir.join("mods").join("Hacks");
+            let d = view.flow.player.game_dir.join("mods").join("Patches");
             view.mods.files = hacks::Files {
                 descriptions_ppf: Some(d.join("Better Descriptions (PS1 Version).ppf")),
                 fmv_xdelta: None,
@@ -807,7 +815,7 @@ impl LauncherView {
                     let prog = Arc::new(hacks::Progress::default());
                     prog.phase.store(1, Ordering::Relaxed);
                     prog.permille.store(420, Ordering::Relaxed);
-                    self.mods.building = Some((prog, true));
+                    self.mods.building = Some(prog);
                     self.flow.modal = Some(Modal::Building);
                     self.flow.act_focus = 0;
                 } else {

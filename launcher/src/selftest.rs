@@ -82,8 +82,7 @@ fn selftest_texpack(game: &GameConfig, arg: Option<&str>) -> i32 {
         println!("usage: --selftest texpack FOLDER");
         return 2;
     };
-    let id = game.disc.first().map_or("", |d| d.serial.as_str());
-    match crate::mods::check_pack(Path::new(dir), id) {
+    match crate::mods::check_pack(Path::new(dir), &game.game.id) {
         Check::Ok { root, images } => println!("status=ok images={images} root={}", root.display()),
         Check::Empty { root } => println!("status=empty root={}", root.display()),
         Check::Bad(why) => {

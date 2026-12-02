@@ -30,6 +30,9 @@ pub struct GameConfig {
 pub struct GameSection {
     /// Public name, never the official title.
     pub name: String,
+    /// The game's id in its game.toml (e.g. SLUS-01324): the texture packs'
+    /// folder and the pack check use it.
+    pub id: String,
     pub exe: String,
     /// Documents\My Games\<user_dir>
     pub user_dir: String,
@@ -309,6 +312,7 @@ pub fn validate(cfg: &GameConfig) -> Vec<String> {
     let g = &cfg.game;
     for (field, value) in [
         ("game.name", &g.name),
+        ("game.id", &g.id),
         ("game.exe", &g.exe),
         ("game.user_dir", &g.user_dir),
         ("game.registry_key", &g.registry_key),

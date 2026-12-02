@@ -177,9 +177,9 @@ pub fn check_pack(dir: &Path, game_id: &str) -> Check {
         return Check::Ok { root: PathBuf::from(resolved.to_string_lossy().into_owned()), images };
     }
     if message == "No texture pack installed" {
-        // the pack has no images: its folder is the one chosen or above its replacements
-        let root = if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("replacements")) { dir.parent().unwrap_or(dir) } else { dir };
-        return Check::Empty { root: root.to_path_buf() };
+        // the pack has no images yet: the folder the C side found for this game
+        let root = resolved.to_string_lossy();
+        return Check::Empty { root: if root.is_empty() { dir.to_path_buf() } else { PathBuf::from(root.into_owned()) } };
     }
     Check::Bad(message.strip_prefix("Not installed - ").or_else(|| message.strip_prefix("No texture pack installed - ")).unwrap_or(&message).to_owned())
 }
@@ -218,8 +218,11 @@ mod tests {
         let pack = d.join("SLUS-01324");
         make_pack_dirs(&pack).unwrap();
         // empty: the folder is kept for dumping, also chosen by its replacements
-        assert_eq!(check_pack(&pack, "SLUS-01324"), Check::Empty { root: pack.clone() });
-        assert_eq!(check_pack(&pack.join("replacements"), "SLUS-01324"), Check::Empty { root: pack.clone() });
+        let root = std::path::absolute(&pack).unwrap();
+        assert_eq!(check_pack(&pack, "SLUS-01324"), Check::Empty { root: root.clone() });
+        assert_eq!(check_pack(&pack.join("replacements"), "SLUS-01324"), Check::Empty { root: root.clone() });
+        // chosen from the folder above: the pack's own folder, not the one chosen
+        assert_eq!(check_pack(&d, "SLUS-01324"), Check::Empty { root: root.clone() });
         // another game's folder
         assert!(matches!(check_pack(&pack, "SCUS-94236"), Check::Bad(m) if m.starts_with("Incompatible")));
         // a file that is not a replacement name

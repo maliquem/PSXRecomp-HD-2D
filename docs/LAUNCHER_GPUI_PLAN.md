@@ -133,6 +133,7 @@ name = "Wyrmbreath IV"            # nome público, nunca o oficial
 exe = "WyrmbreathIV.exe"
 user_dir = "Wyrmbreath IV"        # Documents\My Games\<user_dir>
 registry_key = "WyrmbreathIV"
+id = "SLUS-01324"              # o id do game.toml: pasta e conferência dos pacotes de textura
 launcher_ini = "bof4_launcher.ini" # mesmo nome de hoje: o jogador não perde nada
 
 [[disc]]
@@ -512,12 +513,16 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    `mods/bundled/psx.enhancement.hd-textures` (BoF4 e FM2), com uma aba para
    cada. Patches (`hacks.rs`, `ui/mods.rs`): os quatro do BoF4 com autor,
    site, créditos e se mantêm as conquistas; os dados ficam em `hacks.rs` e
-   `ui/text.rs`, não em `[[hack]]` do toml. Pasta padrão `mods\Hacks` (o
-   pacote e o README do BoF4 já usam esse nome; o jogador não vê a palavra
-   fora do caminho). Disco japonês achado sozinho ou escolhido; aviso do
-   Uncensored; leia-me com os passos; Jogar monta a cópia
-   `hacks\Breath of Fire IV (hacks).cue` com `bof4_hackdisc.exe` (barra,
-   cancelar) e a apaga quando nenhum patch fica ligado. Conquistas mostra o
+   `ui/text.rs`, não em `[[hack]]` do toml. Pasta padrão `mods\Patches`
+   (`mods\Hacks` dos launchers antigos vale enquanto só ela existir; a etapa 7
+   troca o nome no pacote e no README do BoF4). Disco japonês achado sozinho
+   ou escolhido; aviso do Uncensored; leia-me com os passos; Jogar monta a
+   cópia `mods\Disc\Breath of Fire IV (hacks).cue` com `bof4_hackdisc.exe`
+   (barra, cancelar; o nome do arquivo é o da ferramenta) e a apaga quando
+   nenhum patch fica ligado, com a da pasta `hacks` dos antigos. Os erros fixos
+   da ferramenta saem traduzidos (`tool_reason`). START com uma janela aberta
+   não faz nada, como no antigo. `[game] id` no `launcher.toml` (o do
+   `game.toml`) dá a pasta e a conferência dos pacotes de textura. Conquistas mostra o
    aviso quando os patches mudam o disco. Texturas HD (`mods.rs`): liga,
    substituições, extrair, pasta padrão ou escolhida, conferida pelo
    `texture_pack_install.cpp` do framework (ligado ao exe com libwebp pelo

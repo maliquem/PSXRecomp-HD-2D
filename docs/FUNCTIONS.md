@@ -10166,11 +10166,11 @@ Probes and decodes encoded texture images, using stb_image and WebP, within size
 
 ### runtime/src/texture_pack_install.cpp
 
-Checks a texture pack folder the player chose, as the runtime will load it (the launcher links it too).
-
-- `normalized` (L18): a game id upper-cased with `_` as `-`, for comparing.
-- `target_matches` (L21): whether a pack target (folder name or game_ids entry) is this game.
 - `gpu_hd_textures_validate_install` (L30): finds the pack folder, checks the game, one pack, no links, every image name, scale and size; writes the resolved folder and "Installed - N validated images" or why not.
+
+- `normalized` (L18)
+- `target_matches` (L21)
+- `gpu_hd_textures_validate_install` (L30)
 
 ### runtime/src/timers.c
 

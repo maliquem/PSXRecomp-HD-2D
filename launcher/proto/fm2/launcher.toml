@@ -4,6 +4,7 @@ name = "Vanguard Sortie II"
 exe = "VanguardSortieII.exe"
 user_dir = "Vanguard Sortie II"
 registry_key = "VanguardSortieII"
+id = "SLPM-87331"
 launcher_ini = "vs2_launcher.ini"
 description = "Vanguard Sortie II: Front Mission 2, recompiled for PC"
 player_files = []
