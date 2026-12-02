@@ -664,10 +664,9 @@ impl LauncherView {
         }
         self.flow.launching = false;
         self.flow.player.load(&self.game);
-        // the game may have changed its settings and keys
-        if matches!(self.screen, Screen::Settings | Screen::Controls) {
-            self.settings_enter();
-        }
+        // the game may have changed its Icons choice, which the hints follow
+        let udir = self.flow.player.udir.clone();
+        self.settings.load_controls(&udir);
         // the game may have saved states
         self.rescan_states();
         platform::show_window(self.flow.hwnd, true);

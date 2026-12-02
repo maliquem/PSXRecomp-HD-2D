@@ -89,7 +89,11 @@ fn compile_game_options(adapter: &Path, sources: &[PathBuf]) {
         .define("PSX_SDL3", None);
     for s in sources {
         build.include(s.parent().unwrap());
-        println!("cargo:rerun-if-changed={}", s.with_extension("h").display());
+        // only a header that exists: a missing one makes Cargo rerun this every build
+        let h = s.with_extension("h");
+        if h.is_file() {
+            println!("cargo:rerun-if-changed={}", h.display());
+        }
     }
     build.std("c11").warnings(true).compile("game_options");
 }
@@ -110,7 +114,11 @@ fn compile_game_controls(adapter: &Path, sources: &[PathBuf]) {
         .define("PSX_SDL3", None);
     for s in sources {
         build.include(s.parent().unwrap());
-        println!("cargo:rerun-if-changed={}", s.with_extension("h").display());
+        // only a header that exists: a missing one makes Cargo rerun this every build
+        let h = s.with_extension("h");
+        if h.is_file() {
+            println!("cargo:rerun-if-changed={}", h.display());
+        }
     }
     build.std("c11").warnings(true).compile("game_controls");
 }

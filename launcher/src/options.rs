@@ -276,6 +276,12 @@ impl Options {
         unsafe { sys::lo_set(o, v) }
     }
 
+    /// Every option at the game's default, as with no settings file.
+    pub fn defaults(&mut self) {
+        // SAFETY: plain call.
+        unsafe { sys::lo_defaults(self.ss, self.window_width) }
+    }
+
     pub fn reset(&mut self, o: i32) {
         // SAFETY: plain call.
         unsafe { sys::lo_reset(o, self.ss, self.window_width) }

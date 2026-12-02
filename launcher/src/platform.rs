@@ -337,6 +337,12 @@ pub fn pick_cue(owner: isize, title: &str, filter_name: &str, start: Option<&Pat
 /// Whether a screen is in HDR now ("Use HDR" in Windows): an output whose
 /// colors are HDR10's. Asked each time Settings opens; cheap.
 pub fn screen_in_hdr() -> bool {
+    // PSX_LAUNCHER_TEST_HDR (on, off) stands in for the screen in the photo tests
+    match std::env::var("PSX_LAUNCHER_TEST_HDR").as_deref() {
+        Ok("on") => return true,
+        Ok("off") => return false,
+        _ => {}
+    }
     use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
     use windows::core::Interface as _;

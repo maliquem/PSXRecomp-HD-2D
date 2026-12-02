@@ -156,6 +156,15 @@ fn caught(sc: i32, hot: bool, m: Modifiers) -> Caught {
     }
 }
 
+/// A button under the rows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Button {
+    TabDefaults,
+    AllDefaults,
+    /// From Custom back to this profile.
+    Back(i32),
+}
+
 /// The profile row's values: the profiles, then Custom (0) last.
 fn profile_order(count: i32) -> Vec<i32> {
     (1..count).chain([0]).collect()
@@ -327,6 +336,11 @@ impl LauncherView {
                     help = format!("{help}\n{}", fill(t.profile_gpu, &[("name", &o.profile_name(gpu, pt))]));
                 }
                 let back = if now == 0 { s.last_profile } else { None };
+                let tail = match back {
+                    Some(p) => fill(t.profile_back, &[("name", &o.profile_name(p, pt))]),
+                    None if now != 0 => t.profile_pick.to_owned(),
+                    None => String::new(),
+                };
                 Row {
                     kind: Kind::Profile,
                     name: t.profile.into(),
@@ -340,7 +354,7 @@ impl LauncherView {
                     profiled: false,
                     head: false,
                     clash: None,
-                    tail: back.map(|p| fill(t.profile_back, &[("name", &o.profile_name(p, pt))]).into()),
+                    tail: (!tail.is_empty()).then(|| tail.into()),
                     warn: None,
                 }
             }
@@ -574,15 +588,59 @@ impl LauncherView {
         profile_order(s.opts.profiles()).into_iter().filter(|&p| p != 0 || custom).collect()
     }
 
-    /// The Defaults button is there on the game's tabs only.
-    fn has_defaults(&self) -> bool {
-        matches!(self.tab(), Tab::Options(_) | Tab::Controls(_))
+    /// The window's buttons under the rows, on the game's tabs: this tab's
+    /// defaults, every graphics option's, and from Custom the way back to the
+    /// profile left last (the old launcher's Advanced graphics buttons).
+    fn buttons(&self) -> Vec<Button> {
+        let s = &self.settings;
+        match self.tab() {
+            Tab::Controls(_) => vec![Button::TabDefaults],
+            Tab::Options(i) => {
+                let custom = s.opts.tab_rows(i).contains(&options::Row::Profile) && s.opts.profile_now() == 0;
+                let back = s.last_profile.filter(|_| custom).map(Button::Back);
+                back.into_iter().chain([Button::TabDefaults, Button::AllDefaults]).collect()
+            }
+            Tab::Game | Tab::Launcher => Vec::new(),
+        }
     }
 
-    /// Moves focus by `step` over the rows that take it and the Defaults button.
+    fn button_text(&self, b: Button) -> (String, &'static str) {
+        let t = self.text();
+        match b {
+            Button::TabDefaults => (t.tab_defaults.into(), t.tab_defaults_help),
+            Button::AllDefaults => (t.all_defaults.into(), t.all_defaults_help),
+            Button::Back(p) => {
+                let name = self.settings.opts.profile_name(p, self.lang() == Lang::Pt);
+                (fill(t.profile_back_button, &[("name", &name)]), t.profile_back_help)
+            }
+        }
+    }
+
+    fn press(&mut self, b: Button, cx: &mut Context<Self>) {
+        match b {
+            Button::TabDefaults => self.tab_defaults(cx),
+            Button::AllDefaults => self.all_defaults(cx),
+            Button::Back(p) => {
+                if self.settings.loaded == Loaded::Newer {
+                    return self.show_toast(self.text().read_only_toast, cx);
+                }
+                self.set_profile(p);
+                let dir = self.flow.player.udir.clone();
+                if !self.flow.player.dry_run && !self.settings.opts.save(&dir) {
+                    self.show_toast(self.text().save_failed, cx);
+                }
+                // the button goes with Custom: focus the profile row
+                if let Some(r) = self.rows().iter().position(|r| r.kind == Kind::Profile) {
+                    self.settings.focus = r;
+                }
+            }
+        }
+    }
+
+    /// Moves focus by `step` over the rows that take it and the buttons.
     fn move_focus(&mut self, step: isize) {
         let rows = self.rows();
-        let n = rows.len() + self.has_defaults() as usize;
+        let n = rows.len() + self.buttons().len();
         let mut i = self.settings.focus as isize;
         for _ in 0..n {
             i = (i + step).rem_euclid(n as isize);
@@ -739,6 +797,29 @@ impl LauncherView {
         }
     }
 
+    /// Every graphics option back to the game's default, every tab at once.
+    fn all_defaults(&mut self, cx: &mut Context<Self>) {
+        if self.settings.loaded == Loaded::Newer {
+            return self.show_toast(self.text().read_only_toast, cx);
+        }
+        let dir = self.flow.player.udir.clone();
+        let dry = self.flow.player.dry_run;
+        let s = &mut self.settings;
+        s.opts.defaults();
+        s.custom = None;
+        s.vulkan = true;
+        s.hdr = false;
+        let mut ok = true;
+        if !dry {
+            for o in 0..s.opts.count() {
+                ok &= s.opts.save_host(&dir, o).is_ok();
+            }
+            ok &= files::renderer_vulkan_save(&dir, true).is_ok() && files::hdr_save(&dir, false).is_ok() && s.opts.save(&dir);
+        }
+        let t = self.text();
+        self.show_toast(if ok { t.all_defaults_done } else { t.save_failed }, cx);
+    }
+
     /// Every option of this tab back to the game's default.
     fn tab_defaults(&mut self, cx: &mut Context<Self>) {
         if let Tab::Controls(i) = self.tab() {
@@ -812,7 +893,11 @@ impl LauncherView {
                     let delta = if input == Nav::Left { -1 } else { 1 };
                     self.change(kind, delta, input == Nav::Confirm, cx);
                 }
-                None if input == Nav::Confirm && self.has_defaults() => self.tab_defaults(cx),
+                None if input == Nav::Confirm => {
+                    if let Some(&b) = self.buttons().get(self.settings.focus.saturating_sub(rows.len())) {
+                        self.press(b, cx);
+                    }
+                }
                 None => {}
             },
             Nav::TabPrev | Nav::TabNext => {
@@ -841,10 +926,9 @@ impl LauncherView {
             None => col,
         };
         let Some(row) = rows.get(self.settings.focus) else {
-            if !self.has_defaults() {
-                return col;
-            }
-            return on_now(col.child(div().text_color(p.primary).child(t.tab_defaults)).child(div().text_color(p.foreground).child(t.tab_defaults_help)));
+            let Some(&b) = self.buttons().get(self.settings.focus.saturating_sub(rows.len())) else { return col };
+            let (title, help) = self.button_text(b);
+            return on_now(col.child(div().text_color(p.primary).child(title)).child(div().text_color(p.foreground).child(help)));
         };
         if self.capturing() {
             return col.child(div().text_color(p.primary).child(t.press_key)).child(div().text_color(p.foreground).child(t.press_key_help));
@@ -1073,11 +1157,11 @@ impl LauncherView {
                 .into_any_element()
         }));
 
-        let defaults_focused = self.settings.focus == rows.len();
-        let footer = div().px(px(40.)).pb(px(26.)).flex().justify_end().when(self.has_defaults(), |el| {
-            el.child(
-                div()
-                    .id("tab-defaults")
+        let footer = div().px(px(40.)).pb(px(26.)).flex().justify_end().gap(px(12.)).children(self.buttons().into_iter().enumerate().map(|(k, b)| {
+            let at = rows.len() + k;
+            let focused = self.settings.focus == at;
+            div()
+                    .id(("settings-button", k))
                     .relative()
                     .h(px(44.))
                     .px(px(22.))
@@ -1088,23 +1172,22 @@ impl LauncherView {
                     .border_1()
                     .border_color(p.border)
                     .cursor_pointer()
-                    .when(defaults_focused, |el| {
+                    .when(focused, |el| {
                         el.child(div().absolute().top(px(-4.)).left(px(-4.)).right(px(-4.)).bottom(px(-4.)).border_2().border_color(p.foreground))
                     })
                     .on_mouse_move(cx.listener(move |view, _: &MouseMoveEvent, _, cx| {
-                        let n = view.rows().len();
-                        if view.settings.focus != n {
-                            view.settings.focus = n;
+                        if view.settings.focus != at {
+                            view.settings.focus = at;
                             cx.notify();
                         }
                     }))
-                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                        view.tab_defaults(cx);
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        view.settings.focus = at;
+                        view.press(b, cx);
                         cx.notify();
                     }))
-                    .child(t.tab_defaults),
-            )
-        });
+                    .child(self.button_text(b).0)
+        }));
 
         let content = div()
             .size_full()

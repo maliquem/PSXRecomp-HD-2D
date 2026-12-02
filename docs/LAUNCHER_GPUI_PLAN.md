@@ -422,11 +422,13 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    framework); HDR do Windows lido pelo DXGI (`platform::screen_in_hdr`): ajuda
    e aviso mudam com ele; "Ligados agora: pesados, médios, leves"
    (`lo_option_off_value`, só BoF4); de Personalizado, esquerda ou direita volta
-   ao último perfil; cauda "Pede a Correção 3D · Com o HDR ligado..."
-   (`lo_option_needs`); Configurações relidas quando o jogo volta; Ícones
+   ao último perfil, também pelo botão "Voltar para <perfil>"; cauda "Pede a
+   Correção 3D · Com o HDR ligado..." (`lo_option_needs`); Ícones
    "Auto (família)" e as dicas do pé seguem o controle em uso ou a escolha de
-   Ícones (`lc_icons`, `pad::family`); barra de rolagem na lista. Falta decidir
-   com ela: Restaurar padrões por aba (hoje) ou geral (antigo).
+   Ícones (`lc_icons`, `pad::family`, relido quando o jogo volta); barra de
+   rolagem na lista. Padrões: por aba e "Restaurar todos os gráficos" (decisão
+   dela, 2026-12-02). Fotos: `PSX_LAUNCHER_TEST_PAD` (none, ps, xbox, switch) e
+   `PSX_LAUNCHER_TEST_HDR` (on, off) fazem as vezes do controle e da tela.
 4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma
    mensagem assinada e mesma chave, reabre com `--updated`; teste com
    `--update-api` num servidor local (selftest update).

@@ -495,12 +495,14 @@ impl LauncherView {
 
     pub(super) fn render_toast(&self, p: &Palette) -> Option<AnyElement> {
         let text = self.flow.toast.clone()?;
+        // with a window open (x 432..1232 down to y 728), under the menu on its
+        // left, clear of the window's buttons
+        let windowed = self.screen != Screen::Title;
         Some(
             div()
                 .absolute()
-                .right(px(48.))
                 .bottom(px(76.))
-                .max_w(px(560.))
+                .map(|el| if windowed { el.left(px(64.)).max_w(px(340.)) } else { el.right(px(48.)).max_w(px(560.)) })
                 .px(px(18.))
                 .py(px(12.))
                 .bg(p.surface)
