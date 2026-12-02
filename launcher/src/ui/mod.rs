@@ -3,6 +3,7 @@
 //! visible focus.
 
 pub mod flow;
+mod manual;
 mod panels;
 mod settings;
 pub mod text;
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use text::{Lang, Text};
 use theme::Palette;
 
-actions!(launcher, [Up, Down, Left, Right, Confirm, Back, TabPrev, TabNext]);
+actions!(launcher, [Up, Down, Left, Right, Confirm, Back, TabPrev, TabNext, OpenManual]);
 
 const CONTEXT: &str = "Launcher";
 
@@ -38,6 +39,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", TabNext, Some(CONTEXT)),
         KeyBinding::new("q", TabPrev, Some(CONTEXT)),
         KeyBinding::new("e", TabNext, Some(CONTEXT)),
+        KeyBinding::new("f1", OpenManual, Some(CONTEXT)),
     ]);
 }
 
@@ -49,6 +51,7 @@ pub enum Screen {
     Setup,
     More,
     Restamp,
+    Manual,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -124,6 +127,7 @@ pub struct LauncherView {
     pub(crate) notice: Option<&'static str>,
     pub(crate) flow: flow::Flow,
     pub(crate) upd: updating::Updater,
+    pub(crate) manual: manual::ManualState,
 }
 
 impl LauncherView {
@@ -151,6 +155,7 @@ impl LauncherView {
             notice: None,
             flow: flow::Flow::new(player, hwnd(window), install_step),
             upd: Default::default(),
+            manual: manual::ManualState::new(window.scale_factor()),
         };
         // closing in the middle of an update would leave a half-written game folder
         let this = cx.weak_entity();
@@ -168,6 +173,7 @@ impl LauncherView {
             Screen::Setup => self.menu.first().copied(),
             Screen::More => Some(MenuItem::More),
             Screen::Restamp => Some(MenuItem::Restamp),
+            Screen::Manual => Some(MenuItem::Manual),
         }
     }
 
@@ -183,13 +189,18 @@ impl LauncherView {
     }
 
     pub fn nav(&mut self, input: Nav, cx: &mut Context<Self>) {
-        if self.flow.modal.is_some() || self.flow.launching {
+        if input == Nav::Manual {
+            let free = self.flow.modal.is_none() && !self.flow.launching && !self.capturing();
+            if free && self.game.manual.is_some() && self.screen != Screen::Manual {
+                self.open_manual(cx);
+            }
+        } else if self.flow.modal.is_some() || self.flow.launching {
             self.flow_nav(input, cx);
         } else {
             match self.screen {
                 Screen::Title => self.title_nav(input, cx),
                 Screen::Settings | Screen::Controls => self.settings_nav(input, cx),
-                Screen::Setup | Screen::More | Screen::Restamp => self.flow_nav(input, cx),
+                Screen::Setup | Screen::More | Screen::Restamp | Screen::Manual => self.flow_nav(input, cx),
             }
         }
         cx.notify();
@@ -252,6 +263,7 @@ impl LauncherView {
             MenuItem::More => self.open_more(cx),
             MenuItem::Update => self.open_update(cx),
             MenuItem::Restamp => self.restamp_start(true, cx),
+            MenuItem::Manual => self.open_manual(cx),
             MenuItem::Quit => cx.quit(),
             _ => self.notice = Some(self.text().not_yet),
         }
@@ -273,6 +285,7 @@ impl Render for LauncherView {
             Screen::Setup => Some(self.render_setup(palette, scale, cx)),
             Screen::More => Some(self.render_more(palette, scale, cx)),
             Screen::Restamp => Some(self.render_restamp(palette, scale, cx)),
+            Screen::Manual => Some(self.render_manual(palette, scale, cx)),
         };
         let state = self.render_state(palette);
         let toast = self.render_toast(palette);
@@ -303,6 +316,7 @@ impl Render for LauncherView {
             .on_action(cx.listener(on::<Back>(Nav::Back)))
             .on_action(cx.listener(on::<TabPrev>(Nav::TabPrev)))
             .on_action(cx.listener(on::<TabNext>(Nav::TabNext)))
+            .on_action(cx.listener(on::<OpenManual>(Nav::Manual)))
             .size_full()
             .relative()
             .overflow_hidden()

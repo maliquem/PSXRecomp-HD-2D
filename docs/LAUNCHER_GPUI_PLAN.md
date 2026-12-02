@@ -432,6 +432,13 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    thread da janela.
 5. **Manual:** markdown en/pt (componente de markdown do gpui-kit, ou
    `pulldown-cmark` se ele não servir).
+   *Feito (2026-12-02):* `ui/manual.rs` lê o formato dos manuais antigos
+   (`#`, `##` capítulo, `###` seção, `- `, `![legenda](arquivo)`, `**negrito**`)
+   sem dependência nova. `[manual] en`, `pt` e `pictures` no `launcher.toml`.
+   Abre por Manual no menu, F1 ou Y; linha "Idioma do manual", lista de
+   capítulos, texto rolável com barra. Figuras lidas em segundo plano.
+   FM2 sem manual (o repositório não tem). Os manuais citam teclas do launcher
+   antigo: atualizar na etapa 7.
 6. **O resto:** Conquistas e conta (RetroAchievements), Saves e backup, Steam e
    SteamGridDB, Arte do launcher (fundo e logo), Mods.
    - **Mods, não Hacks** (pedido dela, 2026-11-26): o jogador nunca lê "Hacks";

@@ -123,7 +123,7 @@ impl LauncherView {
     }
 
     /// A row whose value changes in place, as in Settings.
-    fn choice_row(&self, p: &Palette, act: Act, label: &'static str, value: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn choice_row(&self, p: &Palette, act: Act, label: &'static str, value: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
         let focused = self.focused_act() == Some(act);
         let ink = if focused { p.selection_ink } else { p.foreground };
         let arrow = |glyph: &'static str| div().px(px(6.)).opacity(if focused { 1.0 } else { 0.45 }).child(glyph);

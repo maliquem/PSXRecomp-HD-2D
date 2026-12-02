@@ -168,11 +168,16 @@ impl LauncherView {
             .map(|el| match self.screen {
                 Screen::Title => el
                     .child(hint("↑↓", t.hint_select))
-                    .child(hint("Enter", t.hint_confirm)),
+                    .child(hint("Enter", t.hint_confirm))
+                    .when(self.game.manual.is_some(), |el| el.child(hint("F1", t.manual))),
                 Screen::Settings | Screen::Controls => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
                     .child(hint("Q E", t.hint_tabs))
+                    .child(back()),
+                Screen::Manual => el
+                    .child(hint("↑↓", t.hint_select))
+                    .child(hint("Q E", t.hint_chapters))
                     .child(back()),
                 Screen::Setup | Screen::More | Screen::Restamp => el
                     .child(hint("↑↓", t.hint_select))

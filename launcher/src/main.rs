@@ -13,9 +13,10 @@
 //!                                 11 Controls, 12 a Controls key already in use,
 //!                                 13 a face button waiting for a controller button,
 //!                                 14 a new version, 15 its save states question,
-//!                                 16 the title with one out, 17-18 re-stamping and done
+//!                                 16 the title with one out, 17-18 re-stamping and done,
+//!                                 19 the Manual
 //!   --updated                     what the update opens the launcher again with
-//!   --keys a,b,c                  up down left right confirm back tabprev tabnext
+//!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual
 //!   --dry-run                     never write the player's files; --shot and --state
 //!                                 imply it unless --allow-writes (a copy of the folder)
 //!   --lang en|pt                  interface language instead of the system's
@@ -75,6 +76,7 @@ fn parse_nav(name: &str) -> Result<Nav> {
         "back" => Nav::Back,
         "tabprev" => Nav::TabPrev,
         "tabnext" => Nav::TabNext,
+        "manual" => Nav::Manual,
         _ => bail!("unknown key {name:?}"),
     })
 }
@@ -97,8 +99,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 18 {
-                    bail!("--state {}: use 0 to 18", args.state);
+                if args.state > 19 {
+                    bail!("--state {}: use 0 to 19", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
@@ -232,6 +234,9 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
         let saved = window.update(cx, |_, window, cx| -> Result<()> {
+            window.draw(cx).clear(cx);
+            // again: what is measured in a frame (a scroll bar) shows in the next
+            window.refresh();
             window.draw(cx).clear(cx);
             let image = window.render_to_image()?;
             image.save(&path).with_context(|| format!("saving {}", path.display()))?;

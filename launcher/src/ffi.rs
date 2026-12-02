@@ -153,6 +153,7 @@ pub fn selftest_controls(dir: &Path) -> Result<()> {
 mod tests {
     #[test]
     fn fixtures_round_trip_through_the_c() {
+        let _c = crate::controls::adapter();
         super::use_utf8_paths();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         super::selftest_controls(&dir).unwrap();

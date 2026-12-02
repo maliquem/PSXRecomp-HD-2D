@@ -23,6 +23,8 @@ pub enum Nav {
     Back,
     TabPrev,
     TabNext,
+    /// F1 or the controller's Y: the Manual from any window.
+    Manual,
 }
 
 /// One gamepad input: the navigation it means, and for a face button or Back
@@ -96,6 +98,7 @@ fn button_input(button: i32) -> Option<Nav> {
         SDL_GAMEPAD_BUTTON_EAST | SDL_GAMEPAD_BUTTON_BACK => Nav::Back,
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Nav::TabPrev,
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Nav::TabNext,
+        SDL_GAMEPAD_BUTTON_NORTH => Nav::Manual,
         _ => return None,
     })
 }

@@ -127,6 +127,9 @@ pub struct ArtSection {
 pub struct ManualSection {
     pub en: String,
     pub pt: String,
+    /// The folder of the pictures the manual names; without it, the manual's own.
+    #[serde(default)]
+    pub pictures: Option<String>,
 }
 
 /// The Settings window's graphics options: paths relative to launcher.toml.

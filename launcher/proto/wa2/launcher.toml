@@ -31,6 +31,11 @@ ra_game_id = 11313
 [features]
 pad_capture = false
 
+[manual]
+en = "launcher/manual/manual_en.md"
+pt = "launcher/manual/manual_pt.md"
+pictures = "launcher_art/manual"
+
 [art]
 background = "launcher_art/background.jpg"
 wordmark = ["SAVAGE ARMS", "2"]

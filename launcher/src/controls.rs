@@ -539,16 +539,16 @@ pub fn scancode_of(key: &str) -> i32 {
     }
 }
 
+/// The adapter's and the keybinds' state is one static C state: tests that change it take turns.
+#[cfg(test)]
+pub(crate) fn adapter() -> std::sync::MutexGuard<'static, ()> {
+    static ADAPTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ADAPTER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The adapter's state is one static C state: tests that change it take turns.
-    static ADAPTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn adapter() -> std::sync::MutexGuard<'static, ()> {
-        ADAPTER.lock().unwrap_or_else(|e| e.into_inner())
-    }
 
     /// Two key rows of one tab with keys, the first a pad key if `pad`.
     fn two_keys(c: &Controls) -> Option<(usize, usize, usize)> {

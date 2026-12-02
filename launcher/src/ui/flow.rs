@@ -48,6 +48,10 @@ pub enum Act {
     RestampRetry,
     OpenCopy,
     PutBack,
+    ManualLang,
+    Chapter(usize),
+    /// The manual's text, scrolled by Up and Down.
+    ManualText,
 }
 
 impl Act {
@@ -224,6 +228,7 @@ impl LauncherView {
                 },
             },
             Screen::Restamp => self.restamp_acts(),
+            Screen::Manual => self.manual_acts(),
             _ => vec![],
         }
     }
@@ -246,6 +251,10 @@ impl LauncherView {
     }
 
     pub(super) fn flow_nav(&mut self, input: Nav, cx: &mut Context<Self>) {
+        let windowed = self.flow.modal.is_none() && !self.flow.launching;
+        if windowed && self.screen == Screen::Manual && self.manual_nav(input, cx) {
+            return;
+        }
         let n = self.acts().len();
         let focused = self.focused_act();
         match input {
@@ -344,6 +353,9 @@ impl LauncherView {
             Act::RestampCancel | Act::RestampContinue | Act::RestampBack | Act::RestampRetry | Act::OpenCopy | Act::PutBack => {
                 self.restamp_act(act, cx)
             }
+            Act::ManualLang => self.manual_switch_lang(cx),
+            Act::Chapter(i) => self.manual_choose(i),
+            Act::ManualText => {}
         }
     }
 
@@ -835,6 +847,7 @@ impl LauncherView {
                 }
             }
             14..=18 => self.show_update_state(n),
+            19 => self.open_manual(cx),
             _ => {}
         }
     }

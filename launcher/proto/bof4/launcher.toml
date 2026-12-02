@@ -34,6 +34,11 @@ ra_game_id = 0
 hacks = true
 pad_capture = true
 
+[manual]
+en = "launcher/manual/manual_en.md"
+pt = "launcher/manual/manual_pt.md"
+pictures = "launcher_art/manual"
+
 [art]
 background = "launcher_art/background.jpg"
 logo = "launcher_art/logo.png"
