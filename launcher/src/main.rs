@@ -14,7 +14,8 @@
 //!                                 13 a face button waiting for a controller button,
 //!                                 14 a new version, 15 its save states question,
 //!                                 16 the title with one out, 17-18 re-stamping and done,
-//!                                 19 the Manual
+//!                                 19 the Manual, 20 Achievements signed out, 21 a made-up
+//!                                 list, 22 the sign-in dialog, 23 the setup's Achievements step
 //!   --updated                     what the update opens the launcher again with
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual
 //!   --dry-run                     never write the player's files; --shot and --state
@@ -35,6 +36,7 @@ mod options;
 mod pad;
 mod platform;
 mod player;
+mod ra;
 mod selftest;
 mod states;
 mod ui;
@@ -99,8 +101,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 19 {
-                    bail!("--state {}: use 0 to 19", args.state);
+                if args.state > 23 {
+                    bail!("--state {}: use 0 to 23", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,

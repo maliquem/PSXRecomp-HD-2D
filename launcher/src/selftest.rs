@@ -9,6 +9,8 @@
 //!   restamp DIR       DIR: an empty test folder (save states made up there)
 //!   restamp-dir SAVES a copy of a Saves folder; --game-dir holds update_manifest.txt
 //!   update ZIP        a release zip with its .sig beside it; --game-dir: its VERSION
+//!   login USER        signs in with PSX_LAUNCHER_TEST_PASS (BOF4_TEST_PASS); the token is never printed
+//!   ra                DIR: a player folder signed in already; the list and the unlocks
 
 use crate::game::GameConfig;
 use crate::options::{self, Loaded, Options};
@@ -58,9 +60,65 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
         "restamp" => selftest_restamp(Path::new(arg.unwrap_or_default())),
         "restamp-dir" => selftest_restamp_dir(Path::new(arg.unwrap_or_default()), dir),
         "update" => selftest_update(game, arg.unwrap_or_default(), &dir.to_string_lossy()),
+        "login" => selftest_login(game, arg.unwrap_or_default()),
+        "ra" => selftest_ra(game, dir),
         _ => {
             println!("unknown selftest {what}");
             2
+        }
+    }
+}
+
+/// A test variable by its neutral name, or the old launchers' BOF4_TEST_ one.
+pub fn test_env(name: &str) -> Option<String> {
+    std::env::var(format!("PSX_LAUNCHER_TEST_{name}")).or_else(|_| std::env::var(format!("BOF4_TEST_{name}"))).ok()
+}
+
+fn ra_error(e: &crate::ra::Error) -> String {
+    crate::ui::text::ra_error_text(e, crate::ui::text::Lang::En.text())
+}
+
+/// Signs in as USER with PSX_LAUNCHER_TEST_PASS; the token it gets is never printed.
+fn selftest_login(game: &GameConfig, user: &str) -> i32 {
+    let pass = test_env("PASS").unwrap_or_default();
+    match crate::ra::login(&update::agent_name(game, crate::ui::flow::version()), user, &pass) {
+        Ok(r) => {
+            println!("ok=1 user={} score={} softcore={} error=", r.user, r.score, r.softcore_score);
+            0
+        }
+        Err(e) => {
+            println!("ok=0 user= score=0 softcore=0 error={}", ra_error(&e));
+            1
+        }
+    }
+}
+
+/// DIR: a player folder signed in already; reads the list and the unlocks only.
+fn selftest_ra(game: &GameConfig, dir: &Path) -> i32 {
+    let ini = files::ra_load(dir, game).unwrap_or_else(|_| files::ini::Ini::parse(""));
+    let (user, token) = (files::ra_get(&ini, "user"), files::ra_get(&ini, "token"));
+    let game_id = game.achievements.as_ref().map_or(0, |a| a.ra_game_id);
+    if token.is_empty() || game_id == 0 {
+        println!("not signed in");
+        return 1;
+    }
+    match crate::ra::fetch(&update::agent_name(game, crate::ui::flow::version()), game_id, user, token, &dir.join("launcher_cache")) {
+        Ok(set) => {
+            let missable = set.list.iter().filter(|a| a.kind == crate::ra::Kind::Missable).count();
+            let why = set.offline.as_ref().map(ra_error).unwrap_or_default();
+            println!(
+                "ok=1 cache={} error={why} game={game_id} title={} achievements={} points={} unlocked={} missable={missable}",
+                set.offline.is_some() as i32,
+                set.title,
+                set.list.len(),
+                set.points().1,
+                set.unlocked()
+            );
+            0
+        }
+        Err(e) => {
+            println!("ok=0 cache=0 error={} game={game_id} title= achievements=0 points=0 unlocked=0 missable=0", ra_error(&e));
+            1
         }
     }
 }

@@ -28,7 +28,8 @@ repo = "maliquem/Wyrmbreath-IV"
 key = "K:/src/BreathOfFire4Recomp/launcher/assets/update-key.pub"
 
 [achievements]
-ra_game_id = 0
+# the old launcher's k_ra_game_id
+ra_game_id = 11292
 
 [features]
 hacks = true

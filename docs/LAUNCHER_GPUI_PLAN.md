@@ -484,6 +484,17 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
      `mod_runtime.cpp` 1058-1103 e 1456-1488 (recurso `texture_game_id`),
      `tests/test_mod_runtime.cpp:143`, `docs/MOD_PACKAGES.md` ("Owner-selected
      resources").
+   *Conquistas feitas (2026-12-02):* `ra.rs` (login2, achievementsets,
+   unlocks normal e Hardcore, insígnias; cache em `launcher_cache`) e
+   `ui/account.rs`: item Conquistas no menu quando `[achievements] ra_game_id`
+   existe (BoF4 11292, WA2 11313; FM2 sem), lista com filtro (todas, ganhas,
+   faltam, perdíveis), insígnia apagada até ganhar, ligar/desligar, sair, abrir
+   no site; janela Entrar (usuário e senha, a senha nunca é gravada, só o token
+   no `retroachievements.ini`) e passo Conquistas no setup. Campos de texto
+   com contexto `LauncherTyping` (letras não viram atalho; setas, Tab, Enter
+   e Esc andam como no resto). Selftests `login USER` (senha em
+   `PSX_LAUNCHER_TEST_PASS`) e `ra DIR`; `--state 20` a `23`. O modo
+   online/local não aparece (o antigo também não mostrava).
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem

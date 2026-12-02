@@ -2,6 +2,7 @@
 //! and gamepad all end in `LauncherView::nav`, so every path moves the same
 //! visible focus.
 
+mod account;
 pub mod flow;
 mod manual;
 mod panels;
@@ -14,6 +15,7 @@ mod updating;
 use crate::game::GameConfig;
 use crate::pad::Nav;
 use crate::player::Player;
+use gpui_kit::component::input;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::Path;
@@ -52,6 +54,7 @@ pub enum Screen {
     More,
     Restamp,
     Manual,
+    Achievements,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,6 +67,7 @@ pub enum MenuItem {
     Manual,
     Restamp,
     Update,
+    Achievements,
     More,
     Quit,
 }
@@ -79,6 +83,7 @@ impl MenuItem {
             MenuItem::Manual => t.manual,
             MenuItem::Restamp => t.restamp_menu,
             MenuItem::Update => t.update,
+            MenuItem::Achievements => t.achievements,
             MenuItem::More => t.more,
             MenuItem::Quit => t.quit,
         }
@@ -94,6 +99,7 @@ impl MenuItem {
             MenuItem::Manual => "menu-manual",
             MenuItem::Restamp => "menu-restamp",
             MenuItem::Update => "menu-update",
+            MenuItem::Achievements => "menu-achievements",
             MenuItem::More => "menu-more",
             MenuItem::Quit => "menu-quit",
         }
@@ -128,6 +134,8 @@ pub struct LauncherView {
     pub(crate) flow: flow::Flow,
     pub(crate) upd: updating::Updater,
     pub(crate) manual: manual::ManualState,
+    pub(crate) fields: account::Fields,
+    pub(crate) ra: account::RaState,
 }
 
 impl LauncherView {
@@ -142,7 +150,10 @@ impl LauncherView {
             _ => LangChoice::System,
         };
         let install_step = player.needs_install(&game);
+        let fields = account::Fields::new(window, cx);
         let mut view = LauncherView {
+            fields,
+            ra: Default::default(),
             settings: settings::SettingsState::new(),
             game,
             art,
@@ -164,6 +175,7 @@ impl LauncherView {
         // the game's Icons choice, which the hints follow
         let udir = view.flow.player.udir.clone();
         view.settings.load_controls(&udir);
+        view.ra_load();
         view
     }
 
@@ -177,6 +189,7 @@ impl LauncherView {
             Screen::More => Some(MenuItem::More),
             Screen::Restamp => Some(MenuItem::Restamp),
             Screen::Manual => Some(MenuItem::Manual),
+            Screen::Achievements => Some(MenuItem::Achievements),
         }
     }
 
@@ -204,7 +217,7 @@ impl LauncherView {
             match self.screen {
                 Screen::Title => self.title_nav(input, cx),
                 Screen::Settings | Screen::Controls => self.settings_nav(input, cx),
-                Screen::Setup | Screen::More | Screen::Restamp | Screen::Manual => self.flow_nav(input, cx),
+                Screen::Setup | Screen::More | Screen::Restamp | Screen::Manual | Screen::Achievements => self.flow_nav(input, cx),
             }
         }
         cx.notify();
@@ -268,6 +281,7 @@ impl LauncherView {
             MenuItem::Update => self.open_update(cx),
             MenuItem::Restamp => self.restamp_start(true, cx),
             MenuItem::Manual => self.open_manual(cx),
+            MenuItem::Achievements => self.open_achievements(cx),
             MenuItem::Quit => cx.quit(),
             _ => self.notice = Some(self.text().not_yet),
         }
@@ -278,8 +292,19 @@ fn on<A: Action>(input: Nav) -> impl Fn(&mut LauncherView, &A, &mut Window, &mut
     move |view, _, _, cx| view.nav(input, cx)
 }
 
+/// A text field's action taken before the field sees it, as one of ours.
+fn typing<A: Action>(input: Nav) -> impl Fn(&mut LauncherView, &A, &mut Window, &mut Context<LauncherView>) {
+    move |view, _, _, cx| {
+        if view.typing() {
+            cx.stop_propagation();
+            view.nav(input, cx);
+        }
+    }
+}
+
 impl Render for LauncherView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_fields(window, cx);
         let palette = &cx.global::<Palette>().clone();
         let scale = window.scale_factor();
         let title = self.render_title(palette, window, cx);
@@ -290,6 +315,7 @@ impl Render for LauncherView {
             Screen::More => Some(self.render_more(palette, scale, cx)),
             Screen::Restamp => Some(self.render_restamp(palette, scale, cx)),
             Screen::Manual => Some(self.render_manual(palette, scale, cx)),
+            Screen::Achievements => Some(self.render_achievements(palette, scale, cx)),
         };
         let state = self.render_state(palette);
         let toast = self.render_toast(palette);
@@ -297,8 +323,22 @@ impl Render for LauncherView {
         let modal = self.render_modal(palette, scale, cx);
         div()
             .id("launcher")
-            // While a Controls row waits for a key, no binding takes it.
-            .key_context(if self.capturing() { "LauncherCapture" } else { CONTEXT })
+            // While a Controls row waits for a key, no binding takes it; while a
+            // field has the keyboard, its letters are text.
+            .key_context(if self.capturing() {
+                "LauncherCapture"
+            } else if self.typing() {
+                "LauncherTyping"
+            } else {
+                CONTEXT
+            })
+            // a field's own keys that move between controls instead
+            .capture_action(cx.listener(typing::<input::MoveUp>(Nav::Up)))
+            .capture_action(cx.listener(typing::<input::MoveDown>(Nav::Down)))
+            .capture_action(cx.listener(typing::<input::IndentInline>(Nav::Down)))
+            .capture_action(cx.listener(typing::<input::OutdentInline>(Nav::Up)))
+            .capture_action(cx.listener(typing::<input::Enter>(Nav::Confirm)))
+            .capture_action(cx.listener(typing::<input::Escape>(Nav::Back)))
             .on_key_down(cx.listener(|view, e: &KeyDownEvent, _, cx| {
                 if view.capturing() && !e.is_held {
                     view.capture_key(&e.keystroke, cx);

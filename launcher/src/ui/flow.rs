@@ -3,6 +3,7 @@
 //! uninstalling. Each control on those windows is an `Act`; keyboard, pad and
 //! mouse all move one focus through the list `acts()` gives.
 
+use super::account::Field;
 use super::text::{Lang, fill};
 use super::{LangChoice, LauncherView, MenuItem, Screen};
 use crate::disc::Status;
@@ -52,12 +53,26 @@ pub enum Act {
     Chapter(usize),
     /// The manual's text, scrolled by Up and Down.
     ManualText,
+    RaSignIn,
+    RaOn,
+    RaFilter,
+    /// An achievement, by its place in the set.
+    RaItem(usize),
+    RaRetry,
+    RaGamePage,
+    RaSignOut,
+    CreateAccount,
+    LoginCancel,
+    LoginGo,
+    /// A text field: it takes the keyboard while focused.
+    Field(Field),
 }
 
 impl Act {
     pub fn id(self) -> ElementId {
         match self {
             Act::Disc(slot) => ("disc", slot).into(),
+            Act::RaItem(i) => ("ra-item", i).into(),
             other => format!("{other:?}").into(),
         }
     }
@@ -67,6 +82,7 @@ impl Act {
 pub enum Step {
     Disc,
     Language,
+    Achievements,
     Install,
 }
 
@@ -114,6 +130,8 @@ pub enum Modal {
     KeyClash { tab: usize, row: usize, other: usize, sc: i32, mods: i32, takes: bool },
     /// The new release (updating.rs).
     Update,
+    /// Signing in to RetroAchievements (account.rs).
+    Login,
 }
 
 struct Running {
@@ -176,6 +194,9 @@ impl LauncherView {
         if self.game.game_language.is_some() {
             steps.push(Step::Language);
         }
+        if self.ra_game().is_some() {
+            steps.push(Step::Achievements);
+        }
         if self.flow.install_step {
             steps.push(Step::Install);
         }
@@ -199,6 +220,7 @@ impl LauncherView {
                 Modal::Message { .. } => vec![Act::MessageOk],
                 Modal::KeyClash { .. } => vec![Act::ClashCancel, Act::ClashBoth, Act::ClashSwap],
                 Modal::Update => self.update_acts(),
+                Modal::Login => self.login_acts(),
             };
         }
         if self.flow.launching {
@@ -220,6 +242,8 @@ impl LauncherView {
                     acts.extend([Act::LauncherLang, Act::Back, Act::Next]);
                     acts
                 }
+                Step::Achievements if self.ra.signed_in() => vec![Act::Back, Act::Next],
+                Step::Achievements => vec![Act::Field(Field::RaUser), Act::Field(Field::RaPass), Act::LoginGo, Act::Back, Act::Next],
                 Step::Install => match self.flow.install.phase {
                     Phase::Ready => vec![Act::Back, Act::Install],
                     Phase::Run => vec![Act::Details, Act::CancelInstall],
@@ -229,6 +253,7 @@ impl LauncherView {
             },
             Screen::Restamp => self.restamp_acts(),
             Screen::Manual => self.manual_acts(),
+            Screen::Achievements => self.achievements_acts(),
             _ => vec![],
         }
     }
@@ -261,6 +286,9 @@ impl LauncherView {
             Nav::Left | Nav::Right if matches!(focused, Some(Act::GameLang | Act::LauncherLang)) => {
                 self.change_lang(focused.unwrap(), if input == Nav::Left { -1 } else { 1 });
             }
+            Nav::Left | Nav::Right if matches!(focused, Some(Act::RaOn | Act::RaFilter)) => {
+                self.achievements_change(focused.unwrap(), if input == Nav::Left { -1 } else { 1 }, cx);
+            }
             Nav::Up | Nav::Left if n > 0 => self.flow.act_focus = (self.flow.act_focus.min(n - 1) + n - 1) % n,
             Nav::Down | Nav::Right if n > 0 => self.flow.act_focus = (self.flow.act_focus.min(n - 1) + 1) % n,
             Nav::Confirm => {
@@ -271,6 +299,9 @@ impl LauncherView {
             Nav::Back => self.flow_back(cx),
             _ => {}
         }
+        if self.screen == Screen::Achievements && windowed {
+            self.ra_follow();
+        }
     }
 
     fn flow_back(&mut self, cx: &mut Context<Self>) {
@@ -279,6 +310,7 @@ impl LauncherView {
                 Some(Modal::Message { .. }) => Act::MessageOk,
                 Some(Modal::KeyClash { .. }) => Act::ClashCancel,
                 Some(Modal::Update) => Act::UpdateLater,
+                Some(Modal::Login) => Act::LoginCancel,
                 _ => Act::UninstallCancel,
             };
             return self.act(cancel, cx);
@@ -356,6 +388,12 @@ impl LauncherView {
             Act::ManualLang => self.manual_switch_lang(cx),
             Act::Chapter(i) => self.manual_choose(i),
             Act::ManualText => {}
+            // Enter on a field: the password signs in, the others go to the next control
+            Act::Field(Field::RaPass) => self.login_go(cx),
+            Act::Field(_) => self.flow.act_focus += 1,
+            Act::RaSignIn | Act::RaOn | Act::RaFilter | Act::RaItem(_) | Act::RaRetry | Act::RaGamePage | Act::RaSignOut | Act::CreateAccount | Act::LoginCancel | Act::LoginGo => {
+                self.achievements_act(act, cx)
+            }
         }
     }
 
@@ -736,6 +774,9 @@ impl LauncherView {
         if self.offers_update() {
             menu.push(MenuItem::Update);
         }
+        if self.ra_game().is_some() {
+            menu.push(MenuItem::Achievements);
+        }
         menu.extend([MenuItem::More, MenuItem::Quit]);
         let focused = self.menu.get(self.menu_focus).copied();
         self.menu = menu;
@@ -851,6 +892,7 @@ impl LauncherView {
             }
             14..=18 => self.show_update_state(n),
             19 => self.open_manual(cx),
+            20..=23 => self.show_achievements_state(n, cx),
             _ => {}
         }
     }

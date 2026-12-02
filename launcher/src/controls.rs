@@ -706,6 +706,7 @@ mod tests {
 
     #[test]
     fn every_text_has_portuguese() {
+        let _g = adapter();
         let dir = std::env::temp_dir().join(format!("psx-launcher-controls-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut c = Controls::new();

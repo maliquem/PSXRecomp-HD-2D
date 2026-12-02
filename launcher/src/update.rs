@@ -135,12 +135,15 @@ fn net(e: ureq::Error) -> Net {
 }
 
 /// Windows' certificates and proxy, as the old launchers' WinHTTP had.
-fn get(url: &str, agent_name: &str) -> Result<ureq::http::Response<ureq::Body>, Net> {
+/// `status_errors` false: a 4xx or 5xx answer comes back with its body (the
+/// RetroAchievements and SteamGridDB errors are in it).
+pub(crate) fn agent(url: &str, agent_name: &str, status_errors: bool) -> Result<ureq::Agent, Net> {
     let https = allowed(url)?;
     let secs = |s| Some(Duration::from_secs(s));
     let mut config = ureq::Agent::config_builder()
         .https_only(https) // a redirect never leaves https
         .user_agent(agent_name)
+        .http_status_as_error(status_errors)
         .timeout_resolve(secs(10))
         .timeout_connect(secs(10))
         .timeout_recv_response(secs(30))
@@ -150,8 +153,18 @@ fn get(url: &str, agent_name: &str) -> Result<ureq::http::Response<ureq::Body>, 
         // this machine's test server is never behind the proxy
         config = config.proxy(None);
     }
-    let agent: ureq::Agent = config.build().into();
-    agent.get(url).header("Accept", "application/vnd.github+json, */*").call().map_err(net)
+    Ok(config.build().into())
+}
+
+fn get(url: &str, agent_name: &str) -> Result<ureq::http::Response<ureq::Body>, Net> {
+    agent(url, agent_name, true)?.get(url).header("Accept", "application/vnd.github+json, */*").call().map_err(net)
+}
+
+/// A body of at most `limit` bytes, whatever the status.
+pub(crate) fn body(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>, limit: u64) -> Result<(u16, Vec<u8>), Net> {
+    let r = r.map_err(net)?;
+    let status = r.status().as_u16();
+    Ok((status, r.into_body().into_with_config().limit(limit).read_to_vec().map_err(net)?))
 }
 
 fn read(url: &str, agent_name: &str, limit: u64) -> Result<Vec<u8>, Net> {
