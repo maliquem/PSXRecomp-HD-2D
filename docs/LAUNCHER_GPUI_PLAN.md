@@ -495,6 +495,18 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    e Esc andam como no resto). Selftests `login USER` (senha em
    `PSX_LAUNCHER_TEST_PASS`) e `ra DIR`; `--state 20` a `23`. O modo
    online/local não aparece (o antigo também não mostrava).
+   *Steam e Arte feitas (2026-12-02):* `steam.rs` (shortcuts.vdf binário, app id
+   crc32, arte em `config\grid`, conta do loginusers.vdf, fecha e reabre a
+   Steam, SteamGridDB v2 pelo nome do original em `[steam] sgdb_search`) e
+   `ui/shortcut.rs`: Mais… › Atalho na Steam… (nome, chave, cinco artes com
+   ←→, Pela Steam, estado da Steam, Adicionar/Atualizar com as fases), passo
+   Steam no setup de todos os jogos, linha Pela Steam na aba Jogo (vale na
+   próxima vez que o jogo for posto na Steam). A chave só fica salva quando
+   funciona. `ui/art.rs`: Arte do launcher no menu (Fundo e Logo: o seu,
+   Original, SteamGridDB n de m, Arquivo…; prévias; Usar; Voltar ao original);
+   `launcher_custom\background` e `logo` vêm antes da arte do jogo.
+   `--steam-root` faz as vezes da Steam; `--selftest steam [ROOT]` (arte com
+   `PSX_LAUNCHER_TEST_SGDB_KEY`); `--state 24` a `29`.
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem

@@ -19,6 +19,9 @@ python = "kit/python/python.exe"
 [game_language]
 values = [ { id = "en", label = "English" }, { id = "ja", label = "日本語" } ]
 
+[steam]
+sgdb_search = "Front Mission 2"
+
 [art]
 background = "launcher_art/background.jpg"
 wordmark = ["VANGUARD SORTIE", "II"]

@@ -31,6 +31,9 @@ key = "K:/src/BreathOfFire4Recomp/launcher/assets/update-key.pub"
 # the old launcher's k_ra_game_id
 ra_game_id = 11292
 
+[steam]
+sgdb_search = "Breath of Fire IV"
+
 [features]
 hacks = true
 pad_capture = true

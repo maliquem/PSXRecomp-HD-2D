@@ -28,6 +28,9 @@ env = "WA2_TEXT"
 [achievements]
 ra_game_id = 11313
 
+[steam]
+sgdb_search = "Wild Arms 2"
+
 [features]
 pad_capture = false
 

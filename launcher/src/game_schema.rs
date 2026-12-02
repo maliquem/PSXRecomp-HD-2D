@@ -11,6 +11,7 @@ pub struct GameConfig {
     pub game_language: Option<GameLanguageSection>,
     pub update: Option<UpdateSection>,
     pub achievements: Option<AchievementsSection>,
+    pub steam: Option<SteamSection>,
     #[serde(default)]
     pub features: FeaturesSection,
     #[serde(default)]
@@ -100,6 +101,13 @@ pub struct UpdateSection {
 pub struct AchievementsSection {
     /// 0 hides the screen.
     pub ra_game_id: u32,
+}
+
+#[derive(serde::Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SteamSection {
+    /// The original game's name, which SteamGridDB knows it by (default: [game] name).
+    pub sgdb_search: String,
 }
 
 #[derive(serde::Deserialize, Clone, Debug, Default)]

@@ -3,7 +3,7 @@
 //! sign-in dialog and the setup's Achievements step. The account lives in
 //! retroachievements.ini, which the game reads; the points in the launcher's
 //! ini [account], as the old launchers kept them. Also the text fields those
-//! use (and the Steam key): a field takes the keyboard while it has focus.
+//! use (and Steam's name and key): a field takes the keyboard while it has focus.
 
 use super::flow::{Act, Modal};
 use super::panels::{Kind, progress_bar, window_frame};
@@ -22,12 +22,14 @@ use std::sync::Arc;
 pub enum Field {
     RaUser,
     RaPass,
+    SteamName,
     SgdbKey,
 }
 
 pub struct Fields {
     ra_user: Entity<InputState>,
     ra_pass: Entity<InputState>,
+    steam_name: Entity<InputState>,
     sgdb_key: Entity<InputState>,
     /// Changes that need the window, done at the next frame.
     pending: Vec<(Field, String)>,
@@ -38,6 +40,7 @@ impl Fields {
         Fields {
             ra_user: cx.new(|cx| InputState::new(window, cx)),
             ra_pass: cx.new(|cx| InputState::new(window, cx).masked(true)),
+            steam_name: cx.new(|cx| InputState::new(window, cx)),
             sgdb_key: cx.new(|cx| InputState::new(window, cx)),
             pending: Vec::new(),
         }
@@ -47,6 +50,7 @@ impl Fields {
         match f {
             Field::RaUser => &self.ra_user,
             Field::RaPass => &self.ra_pass,
+            Field::SteamName => &self.steam_name,
             Field::SgdbKey => &self.sgdb_key,
         }
     }
@@ -98,7 +102,7 @@ impl LauncherView {
         self.game.achievements.as_ref().map(|a| a.ra_game_id).filter(|&id| id != 0)
     }
 
-    fn agent_name(&self) -> String {
+    pub(super) fn agent_name(&self) -> String {
         crate::update::agent_name(&self.game, super::flow::version())
     }
 
@@ -361,6 +365,7 @@ impl LauncherView {
             _ if !self.focus.is_focused(window) && !self.capturing() => window.focus(&self.focus, cx),
             _ => {}
         }
+        self.steam_watch(cx);
     }
 
     /// A field is taking the keyboard.
@@ -384,7 +389,7 @@ impl LauncherView {
                     cx.notify();
                 }),
             )
-            .child(div().w(px(label_w)).flex_none().child(label))
+            .when(!label.is_empty(), |el| el.child(div().w(px(label_w)).flex_none().child(label)))
             .child(
                 div()
                     .flex_1()

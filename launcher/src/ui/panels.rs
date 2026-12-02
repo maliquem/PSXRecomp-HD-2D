@@ -198,6 +198,7 @@ impl LauncherView {
             Step::Disc => t.step_disc,
             Step::Language => t.step_language,
             Step::Achievements => t.achievements,
+            Step::Steam => "Steam",
             Step::Install => t.install,
         };
         let bar = div().flex().gap(px(8.)).mb(px(26.)).children(steps.iter().enumerate().map(|(i, &s)| {
@@ -295,6 +296,20 @@ impl LauncherView {
                 let next = if self.ra.signed_in() { t.continue_ } else { t.skip };
                 (body, vec![self.button(p, Act::Back, back_label, Kind::Normal, cx), self.button(p, Act::Next, next, Kind::Primary, cx)])
             }
+            Step::Steam => {
+                let body = div()
+                    .child(bar)
+                    .child(self.h2(p, scale, t.steam_add))
+                    .child(div().mb(px(12.)).child(fill(t.steam_step_lead, &[("name", &self.game.game.name)])))
+                    .child(self.steam_body(p, scale, true, cx));
+                let next = if self.steam_added() { t.continue_ } else { t.skip };
+                let buttons = vec![
+                    self.button(p, Act::Back, back_label, Kind::Normal, cx),
+                    self.button(p, Act::SteamAdd, self.steam_add_label(), Kind::Normal, cx),
+                    self.button(p, Act::Next, next, Kind::Primary, cx),
+                ];
+                (body, buttons)
+            }
             Step::Install => {
                 let i = &self.flow.install;
                 let body = div().child(bar);
@@ -362,7 +377,15 @@ impl LauncherView {
                 .child(div().flex_1().text_color(p.muted).child(fill(t.uninstall_note, &[("size", &size)])))
         });
         let about = fill(t.about_line, &[("name", &self.game.game.name), ("ver", super::flow::version())]);
-        let body = div().children(uninstall).child(self.h2(p, scale, t.about)).child(about);
+        let in_steam = if self.steam_added() { fill(t.steam_more_in, &[("name", &self.game.game.name)]) } else { t.steam_more_out.to_owned() };
+        let steam = div()
+            .mb(px(34.))
+            .flex()
+            .items_center()
+            .gap(px(20.))
+            .child(self.button(p, Act::SteamOpen, t.steam_menu, Kind::Normal, cx))
+            .child(div().flex_1().text_color(p.muted).child(in_steam));
+        let body = div().child(steam).children(uninstall).child(self.h2(p, scale, t.about)).child(about);
         let title = t.more.trim_end_matches('…').to_owned();
         window_frame(p, "more-window", self.window_content(p, scale, title.into(), None, body, vec![]))
     }

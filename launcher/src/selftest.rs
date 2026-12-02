@@ -11,6 +11,7 @@
 //!   update ZIP        a release zip with its .sig beside it; --game-dir: its VERSION
 //!   login USER        signs in with PSX_LAUNCHER_TEST_PASS (BOF4_TEST_PASS); the token is never printed
 //!   ra                DIR: a player folder signed in already; the list and the unlocks
+//!   steam [ROOT]      Steam's account and the shortcut; art counts with PSX_LAUNCHER_TEST_SGDB_KEY
 
 use crate::game::GameConfig;
 use crate::options::{self, Loaded, Options};
@@ -62,6 +63,7 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
         "update" => selftest_update(game, arg.unwrap_or_default(), &dir.to_string_lossy()),
         "login" => selftest_login(game, arg.unwrap_or_default()),
         "ra" => selftest_ra(game, dir),
+        "steam" => selftest_steam(game, arg),
         _ => {
             println!("unknown selftest {what}");
             2
@@ -118,6 +120,35 @@ fn selftest_ra(game: &GameConfig, dir: &Path) -> i32 {
         }
         Err(e) => {
             println!("ok=0 cache=0 error={} game={game_id} title= achievements=0 points=0 unlocked=0 missable=0", ra_error(&e));
+            1
+        }
+    }
+}
+
+/// ROOT: a Steam folder (default: this PC's). Its account and whether the game
+/// is in its list; with PSX_LAUNCHER_TEST_SGDB_KEY, how much art SteamGridDB has.
+fn selftest_steam(game: &GameConfig, root: Option<&str>) -> i32 {
+    let t = crate::ui::text::Lang::En.text();
+    let s = match crate::steam::find(root.map(Path::new)) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("found=0 error={}", crate::ui::text::steam_error_text(&e, t));
+            return 1;
+        }
+    };
+    let exe = std::env::current_exe().unwrap_or_default();
+    let added = crate::steam::has_shortcut(&s, &game.game.name, &exe);
+    println!("found=1 account={} config={} added={}", s.account, s.config.display(), added as i32);
+    let Some(key) = test_env("SGDB_KEY") else { return 0 };
+    let search = game.steam.as_ref().map_or(game.game.name.as_str(), |s| s.sgdb_search.as_str());
+    match crate::steam::sgdb_fetch(&update::agent_name(game, crate::ui::flow::version()), &key, search) {
+        Ok(a) => {
+            let n = |k: usize| a.lists[k].len();
+            println!("art=1 game={} cover={} wide={} hero={} logo={} icon={} error=", a.game, n(0), n(1), n(2), n(3), n(4));
+            0
+        }
+        Err(e) => {
+            println!("art=0 game= cover=0 wide=0 hero=0 logo=0 icon=0 error={}", crate::ui::text::steam_error_text(&e, t));
             1
         }
     }

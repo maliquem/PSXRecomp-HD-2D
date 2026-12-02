@@ -15,7 +15,10 @@
 //!                                 14 a new version, 15 its save states question,
 //!                                 16 the title with one out, 17-18 re-stamping and done,
 //!                                 19 the Manual, 20 Achievements signed out, 21 a made-up
-//!                                 list, 22 the sign-in dialog, 23 the setup's Achievements step
+//!                                 list, 22 the sign-in dialog, 23 the setup's Achievements step,
+//!                                 24 Steam with made-up art, 25 Steam without a key,
+//!                                 26 Steam at work, 27 the setup's Steam step,
+//!                                 28 Launcher art, 29 with made-up SteamGridDB art picked
 //!   --updated                     what the update opens the launcher again with
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual
 //!   --dry-run                     never write the player's files; --shot and --state
@@ -37,6 +40,7 @@ mod pad;
 mod platform;
 mod player;
 mod ra;
+mod steam;
 mod selftest;
 mod states;
 mod ui;
@@ -52,7 +56,7 @@ use ui::text::Lang;
 use ui::LauncherView;
 
 #[derive(Default)]
-#[allow(dead_code)] // two stand-ins are read by the screens of the next steps
+#[allow(dead_code)] // --cloud-home is read by the Saves window, which comes next
 struct Args {
     play: bool,
     install: Option<PathBuf>,
@@ -101,8 +105,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 23 {
-                    bail!("--state {}: use 0 to 23", args.state);
+                if args.state > 29 {
+                    bail!("--state {}: use 0 to 29", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
@@ -201,11 +205,13 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
     };
     let lang = args.lang;
     let update_api = args.update_api.clone();
+    let steam_root = args.steam_root.clone();
     let player = player::Player::open(&game, game_dir, args.dry_run);
     let (window, view) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut view = LauncherView::new(game, player, lang, window, cx);
             view.set_update_api(update_api);
+            view.steam.root = steam_root;
             if !hidden {
                 ui::listen_pad(pad::start(), window, cx);
             }

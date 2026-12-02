@@ -66,6 +66,17 @@ pub enum Act {
     LoginGo,
     /// A text field: it takes the keyboard while focused.
     Field(Field),
+    /// More's way into the Steam window.
+    SteamOpen,
+    /// One of the five art kinds (steam::ART_KINDS).
+    SteamArt(usize),
+    SteamStarts,
+    SteamAdd,
+    /// Launcher art: 0 background, 1 logo.
+    ArtRow(usize),
+    ArtFile(usize),
+    ArtReset,
+    ArtApply,
 }
 
 impl Act {
@@ -73,6 +84,9 @@ impl Act {
         match self {
             Act::Disc(slot) => ("disc", slot).into(),
             Act::RaItem(i) => ("ra-item", i).into(),
+            Act::SteamArt(k) => ("steam-art", k).into(),
+            Act::ArtRow(k) => ("art-row", k).into(),
+            Act::ArtFile(k) => ("art-file", k).into(),
             other => format!("{other:?}").into(),
         }
     }
@@ -83,6 +97,7 @@ pub enum Step {
     Disc,
     Language,
     Achievements,
+    Steam,
     Install,
 }
 
@@ -143,7 +158,7 @@ struct Running {
 
 pub struct Flow {
     pub player: Player,
-    hwnd: isize,
+    pub(super) hwnd: isize,
     pub step: usize,
     pub act_focus: usize,
     pub modal: Option<Modal>,
@@ -197,6 +212,7 @@ impl LauncherView {
         if self.ra_game().is_some() {
             steps.push(Step::Achievements);
         }
+        steps.push(Step::Steam);
         if self.flow.install_step {
             steps.push(Step::Install);
         }
@@ -227,7 +243,9 @@ impl LauncherView {
             return vec![];
         }
         match self.screen {
-            Screen::More => vec![Act::Uninstall].into_iter().filter(|_| self.can_uninstall()).collect(),
+            Screen::More => [Act::SteamOpen, Act::Uninstall].into_iter().filter(|&a| a != Act::Uninstall || self.can_uninstall()).collect(),
+            Screen::Steam => self.steam_acts(false),
+            Screen::Art => self.art_acts(),
             Screen::Setup => match self.step() {
                 Step::Disc => {
                     let mut acts: Vec<Act> = (0..self.flow.player.discs.len()).map(Act::Disc).collect();
@@ -244,6 +262,7 @@ impl LauncherView {
                 }
                 Step::Achievements if self.ra.signed_in() => vec![Act::Back, Act::Next],
                 Step::Achievements => vec![Act::Field(Field::RaUser), Act::Field(Field::RaPass), Act::LoginGo, Act::Back, Act::Next],
+                Step::Steam => self.steam_acts(true),
                 Step::Install => match self.flow.install.phase {
                     Phase::Ready => vec![Act::Back, Act::Install],
                     Phase::Run => vec![Act::Details, Act::CancelInstall],
@@ -289,6 +308,14 @@ impl LauncherView {
             Nav::Left | Nav::Right if matches!(focused, Some(Act::RaOn | Act::RaFilter)) => {
                 self.achievements_change(focused.unwrap(), if input == Nav::Left { -1 } else { 1 }, cx);
             }
+            Nav::Left | Nav::Right if matches!(focused, Some(Act::ArtRow(_))) => {
+                if let Some(Act::ArtRow(k)) = focused {
+                    self.art_change(k, if input == Nav::Left { -1 } else { 1 }, cx);
+                }
+            }
+            Nav::Left | Nav::Right if matches!(focused, Some(Act::SteamArt(_) | Act::SteamStarts)) => {
+                self.steam_change(focused.unwrap(), if input == Nav::Left { -1 } else { 1 }, cx);
+            }
             Nav::Up | Nav::Left if n > 0 => self.flow.act_focus = (self.flow.act_focus.min(n - 1) + n - 1) % n,
             Nav::Down | Nav::Right if n > 0 => self.flow.act_focus = (self.flow.act_focus.min(n - 1) + 1) % n,
             Nav::Confirm => {
@@ -327,6 +354,7 @@ impl LauncherView {
             }
             (Screen::Setup, ..) => self.act(Act::Back, cx),
             (Screen::Restamp, ..) => self.restamp_leave(),
+            (Screen::Steam, ..) => self.open_more(cx),
             _ => self.screen = Screen::Title,
         }
     }
@@ -394,6 +422,8 @@ impl LauncherView {
             Act::RaSignIn | Act::RaOn | Act::RaFilter | Act::RaItem(_) | Act::RaRetry | Act::RaGamePage | Act::RaSignOut | Act::CreateAccount | Act::LoginCancel | Act::LoginGo => {
                 self.achievements_act(act, cx)
             }
+            Act::SteamOpen | Act::SteamArt(_) | Act::SteamStarts | Act::SteamAdd => self.steam_act(act, cx),
+            Act::ArtRow(_) | Act::ArtFile(_) | Act::ArtReset | Act::ArtApply => self.art_act(act, cx),
         }
     }
 
@@ -500,7 +530,7 @@ impl LauncherView {
         let (filter, hwnd) = (t.pick_filter, self.flow.hwnd);
         let (tx, rx) = futures::channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(platform::pick_cue(hwnd, &title, filter, Some(&start)));
+            let _ = tx.send(platform::pick_file(hwnd, &title, filter, "*.cue", Some(&start)));
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some(cue)) = rx.await {
@@ -893,6 +923,8 @@ impl LauncherView {
             14..=18 => self.show_update_state(n),
             19 => self.open_manual(cx),
             20..=23 => self.show_achievements_state(n, cx),
+            24..=27 => self.show_steam_state(n),
+            28..=29 => self.show_art_state(n),
             _ => {}
         }
     }

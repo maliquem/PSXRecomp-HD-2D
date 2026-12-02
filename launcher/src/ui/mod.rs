@@ -3,10 +3,12 @@
 //! visible focus.
 
 mod account;
+mod art;
 pub mod flow;
 mod manual;
 mod panels;
 mod settings;
+mod shortcut;
 pub mod text;
 pub mod theme;
 mod title;
@@ -55,6 +57,8 @@ pub enum Screen {
     Restamp,
     Manual,
     Achievements,
+    Steam,
+    Art,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,6 +117,7 @@ pub enum LangChoice {
     Fixed(Lang),
 }
 
+#[derive(Clone)]
 pub struct Art {
     pub background: Option<Arc<RenderImage>>,
     /// Prescaled to whole device pixels, with its logical size.
@@ -136,12 +141,16 @@ pub struct LauncherView {
     pub(crate) manual: manual::ManualState,
     pub(crate) fields: account::Fields,
     pub(crate) ra: account::RaState,
+    pub(crate) steam: shortcut::SteamState,
+    pub(crate) lart: art::ArtState,
 }
 
 impl LauncherView {
     /// `lang` is `--lang`; without it the player's saved choice.
     pub fn new(game: GameConfig, player: Player, lang: Option<Lang>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let art = load_art(&game, &player.game_dir, window.scale_factor());
+        let scale = window.scale_factor();
+        let original = load_art(&game, &player.game_dir, None, scale);
+        let art = load_art(&game, &player.game_dir, Some(&player.udir), scale);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let saved = match player.ini.get("launcher", "language") {
@@ -154,6 +163,7 @@ impl LauncherView {
         let mut view = LauncherView {
             fields,
             ra: Default::default(),
+            steam: Default::default(),
             settings: settings::SettingsState::new(),
             game,
             art,
@@ -166,7 +176,8 @@ impl LauncherView {
             notice: None,
             flow: flow::Flow::new(player, hwnd(window), install_step),
             upd: Default::default(),
-            manual: manual::ManualState::new(window.scale_factor()),
+            manual: manual::ManualState::new(scale),
+            lart: art::ArtState::new(scale, original),
         };
         // closing in the middle of an update would leave a half-written game folder
         let this = cx.weak_entity();
@@ -186,10 +197,11 @@ impl LauncherView {
             Screen::Settings => Some(MenuItem::Settings),
             Screen::Controls => Some(MenuItem::Controls),
             Screen::Setup => self.menu.first().copied(),
-            Screen::More => Some(MenuItem::More),
+            Screen::More | Screen::Steam => Some(MenuItem::More),
             Screen::Restamp => Some(MenuItem::Restamp),
             Screen::Manual => Some(MenuItem::Manual),
             Screen::Achievements => Some(MenuItem::Achievements),
+            Screen::Art => Some(MenuItem::LauncherArt),
         }
     }
 
@@ -217,7 +229,7 @@ impl LauncherView {
             match self.screen {
                 Screen::Title => self.title_nav(input, cx),
                 Screen::Settings | Screen::Controls => self.settings_nav(input, cx),
-                Screen::Setup | Screen::More | Screen::Restamp | Screen::Manual | Screen::Achievements => self.flow_nav(input, cx),
+                Screen::Setup | Screen::More | Screen::Restamp | Screen::Manual | Screen::Achievements | Screen::Steam | Screen::Art => self.flow_nav(input, cx),
             }
         }
         cx.notify();
@@ -282,8 +294,8 @@ impl LauncherView {
             MenuItem::Restamp => self.restamp_start(true, cx),
             MenuItem::Manual => self.open_manual(cx),
             MenuItem::Achievements => self.open_achievements(cx),
+            MenuItem::LauncherArt => self.open_art(),
             MenuItem::Quit => cx.quit(),
-            _ => self.notice = Some(self.text().not_yet),
         }
     }
 }
@@ -316,6 +328,8 @@ impl Render for LauncherView {
             Screen::Restamp => Some(self.render_restamp(palette, scale, cx)),
             Screen::Manual => Some(self.render_manual(palette, scale, cx)),
             Screen::Achievements => Some(self.render_achievements(palette, scale, cx)),
+            Screen::Steam => Some(self.render_steam(palette, scale, cx)),
+            Screen::Art => Some(self.render_art(palette, scale, cx)),
         };
         let state = self.render_state(palette);
         let toast = self.render_toast(palette);
@@ -386,12 +400,16 @@ fn hwnd(window: &Window) -> isize {
     }
 }
 
-/// Decodes the game's launcher art. A missing or broken file leaves the plain
-/// background or the wordmark.
-fn load_art(game: &GameConfig, game_dir: &Path, scale: f32) -> Art {
-    let decode = |rel: &Option<String>| rel.as_ref().and_then(|r| image::open(game_dir.join(r)).ok()).map(|i| i.into_rgba8());
-    let background = decode(&game.art.background).map(to_render_image);
-    let logo = decode(&game.art.logo).map(|rgba| {
+/// Decodes the launcher art: the player's own (`udir`\launcher_custom) before
+/// the game's. A missing or broken file leaves the plain background or the wordmark.
+fn load_art(game: &GameConfig, game_dir: &Path, udir: Option<&Path>, scale: f32) -> Art {
+    let decode = |k: usize, rel: &Option<String>| {
+        udir.and_then(|u| art::read_picture(&art::custom_path(u, art::NAMES[k])))
+            .or_else(|| rel.as_ref().and_then(|r| image::open(game_dir.join(r)).ok()))
+            .map(|i| i.into_rgba8())
+    };
+    let background = decode(0, &game.art.background).map(to_render_image);
+    let logo = decode(1, &game.art.logo).map(|rgba| {
         // GPUI samples images linearly; pixel art stays sharp only when it is
         // enlarged here by a whole factor to the exact device size.
         // shortcut: sized for the scale at startup; redo on scale change when monitors differ.

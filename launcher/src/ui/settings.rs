@@ -35,6 +35,7 @@ enum Kind {
     Hdr,
     Disc(usize),
     GameLang,
+    SteamStarts,
     LauncherLang,
     /// A row of the Controls tab.
     Ctl(usize),
@@ -286,6 +287,8 @@ impl LauncherView {
                     let labels = l.values.iter().map(|v| v.label.clone().into()).collect();
                     rows.push(row(Kind::GameLang, t.game_language.into(), labels, self.game_language(), t.game_language_help.into()));
                 }
+                let starts = vec![t.steam_show_launcher.into(), t.steam_start_game.into()];
+                rows.push(row(Kind::SteamStarts, t.steam_starts.into(), starts, self.steam_starts_game() as usize, t.steam_starts_help.into()));
                 rows
             }
             Tab::Launcher => vec![row(
@@ -737,6 +740,7 @@ impl LauncherView {
                 }
             }
             Kind::GameLang => self.set_game_language(next),
+            Kind::SteamStarts => self.set_steam_starts_game(next == 1),
             Kind::LauncherLang => self.set_lang_choice(match next {
                 0 => LangChoice::System,
                 1 => LangChoice::Fixed(Lang::En),

@@ -181,7 +181,7 @@ impl LauncherView {
                     .child(hint(k.tabs, t.hint_chapters))
                     .child(hint("→", t.hint_read))
                     .child(back()),
-                Screen::Achievements => el
+                Screen::Achievements | Screen::Steam | Screen::Art => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
                     .child(hint(k.confirm, if matches!(self.focused_act(), Some(super::flow::Act::RaItem(_))) { t.ra_item_help } else { t.hint_confirm }))

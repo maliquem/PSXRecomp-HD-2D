@@ -302,9 +302,10 @@ pub fn show_window(hwnd: isize, show: bool) {
     }
 }
 
-/// Windows' Open dialog for one .cue, owned by `owner`, starting in `start`.
-/// It blocks until closed: call it off the UI thread. None: cancelled.
-pub fn pick_cue(owner: isize, title: &str, filter_name: &str, start: Option<&Path>) -> Option<PathBuf> {
+/// Windows' Open dialog for one file matching `spec` ("*.cue", "*.png;*.jpg"),
+/// owned by `owner`, starting in `start`. It blocks until closed: call it off
+/// the UI thread. None: cancelled.
+pub fn pick_file(owner: isize, title: &str, filter_name: &str, spec: &str, start: Option<&Path>) -> Option<PathBuf> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -312,7 +313,7 @@ pub fn pick_cue(owner: isize, title: &str, filter_name: &str, start: Option<&Pat
         FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
         SIGDN_FILESYSPATH,
     };
-    let (name, spec, title) = (wide(filter_name), wide("*.cue"), wide(title));
+    let (name, spec, title) = (wide(filter_name), wide(spec), wide(title));
     // SAFETY: COM on this thread with strings that outlive each call; the
     // returned path is freed with CoTaskMemFree as the API asks.
     unsafe {
