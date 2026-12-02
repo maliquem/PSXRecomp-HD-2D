@@ -196,6 +196,10 @@ static void host_keys_defaults(void) {
     host_keymap_set(HOST_KEYMAP_SCANLINES, 0, 0);   /* the CRT filter has F6 */
 }
 
+/* no Icons choice in this game */
+int lc_icons(void) { return 0; }
+int lc_icons_row(int tab) { (void)tab; return -1; }
+
 int lc_tab_defaults(int tab) {
     if (tab == TAB_PAD) {
         fm2_faces_default(s_fn);

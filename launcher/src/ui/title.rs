@@ -145,8 +145,9 @@ impl LauncherView {
         let hint = |key: &'static str, label: &'static str| {
             div().flex().gap(px(8.)).child(div().text_color(p.title_fg).child(key)).child(label)
         };
+        let k = self.hint_keys();
         let back = || {
-            hint("Esc", t.hint_back)
+            hint(k.back, t.hint_back)
                 .id("hint-back")
                 .cursor_pointer()
                 .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.nav(crate::pad::Nav::Back, cx)))
@@ -168,20 +169,21 @@ impl LauncherView {
             .map(|el| match self.screen {
                 Screen::Title => el
                     .child(hint("↑↓", t.hint_select))
-                    .child(hint("Enter", t.hint_confirm))
-                    .when(self.game.manual.is_some(), |el| el.child(hint("F1", t.manual))),
+                    .child(hint(k.confirm, t.hint_confirm))
+                    .when(self.game.manual.is_some(), |el| el.child(hint(k.manual, t.manual))),
                 Screen::Settings | Screen::Controls => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
-                    .child(hint("Q E", t.hint_tabs))
+                    .child(hint(k.tabs, t.hint_tabs))
                     .child(back()),
                 Screen::Manual => el
                     .child(hint("↑↓", t.hint_select))
-                    .child(hint("Q E", t.hint_chapters))
+                    .child(hint(k.tabs, t.hint_chapters))
+                    .child(hint("→", t.hint_read))
                     .child(back()),
                 Screen::Setup | Screen::More | Screen::Restamp => el
                     .child(hint("↑↓", t.hint_select))
-                    .child(hint("Enter", t.hint_confirm))
+                    .child(hint(k.confirm, t.hint_confirm))
                     .child(back()),
             })
             .child(div().flex_1())

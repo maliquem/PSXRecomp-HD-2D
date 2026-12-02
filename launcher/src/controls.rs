@@ -5,6 +5,7 @@
 //! here, as the runtime reads and writes them. English texts come from the C;
 //! Portuguese from the game's controls_pt.toml, by the English text.
 
+use crate::pad::Family;
 use crate::{ffi, files};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -32,6 +33,8 @@ mod sys {
         pub fn lc_key_mods(tab: c_int, r: c_int) -> c_int;
         pub fn lc_key_takes(tab: c_int, r: c_int, other: c_int) -> c_int;
         pub fn lc_tab_defaults(tab: c_int) -> c_int;
+        pub fn lc_icons() -> c_int;
+        pub fn lc_icons_row(tab: c_int) -> c_int;
         pub fn lc_load() -> c_int;
         pub fn lc_save() -> c_int;
         pub fn lc_faces_from_sources(src: *const *const c_char);
@@ -270,6 +273,23 @@ impl Controls {
 
     pub fn defaults(&mut self, t: usize) -> i32 {
         unsafe { sys::lc_tab_defaults(t as c_int) }
+    }
+
+    /// The game's button pictures: None for the controller in use (Auto),
+    /// Some(None) for the keyboard's keys, or Some(family).
+    pub fn icons(&self) -> Option<Option<Family>> {
+        match unsafe { sys::lc_icons() } {
+            1 => Some(Some(Family::PlayStation)),
+            2 => Some(Some(Family::Xbox)),
+            3 => Some(Some(Family::Nintendo)),
+            4 => Some(None),
+            _ => None,
+        }
+    }
+
+    /// The Icons row of tab t.
+    pub fn icons_row(&self, t: usize) -> Option<usize> {
+        usize::try_from(unsafe { sys::lc_icons_row(t as c_int) }).ok()
     }
 
     /// The English text in Portuguese: by the whole text, then a template, then

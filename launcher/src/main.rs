@@ -222,8 +222,10 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
         } else {
             view.startup(args.play, cx);
         }
-        for k in keys {
-            view.nav(k, cx);
+        if args.shot.is_none() {
+            for k in keys.iter().copied() {
+                view.nav(k, cx);
+            }
         }
     });
     let Some(path) = args.shot.clone() else { return Ok(()) };
@@ -234,7 +236,14 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
         let saved = window.update(cx, |_, window, cx| -> Result<()> {
+            // each key after a frame, as a player presses them: a list scrolls
+            // to a row, and the Manual stops at its end, by what that frame measured
             window.draw(cx).clear(cx);
+            for k in keys {
+                view.update(cx, |view, cx| view.nav(k, cx));
+                window.refresh();
+                window.draw(cx).clear(cx);
+            }
             // again: what is measured in a frame (a scroll bar) shows in the next
             window.refresh();
             window.draw(cx).clear(cx);

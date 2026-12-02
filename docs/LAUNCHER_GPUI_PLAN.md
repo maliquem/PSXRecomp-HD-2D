@@ -413,10 +413,20 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    `.tmp` e trocados de uma vez. Ficam de fora: captura de botão do mouse; o
    GPUI não diferencia teclado numérico nem modificador da direita (fica o da
    esquerda); o português só é conferido nos textos do estado atual (rótulos
-   que mudam com outra escolha podem faltar); sem indicador de rolagem; as
+   que mudam com outra escolha podem faltar); as
    teclas reservadas do FM2; no WA2, as teclas das 9 ações e a segunda tecla
    (como no launcher antigo, ficam no jogo: a tabela de botões das ações está
    no save).
+   *Buracos fechados (2026-12-02):* perfil sugerido pela placa de vídeo
+   (`lo_profile_for_gpu`, BoF4: `bof4_gpu_pick.c` + `quality_tier.c` do
+   framework); HDR do Windows lido pelo DXGI (`platform::screen_in_hdr`): ajuda
+   e aviso mudam com ele; "Ligados agora: pesados, médios, leves"
+   (`lo_option_off_value`, só BoF4); de Personalizado, esquerda ou direita volta
+   ao último perfil; cauda "Pede a Correção 3D · Com o HDR ligado..."
+   (`lo_option_needs`); Configurações relidas quando o jogo volta; Ícones
+   "Auto (família)" e as dicas do pé seguem o controle em uso ou a escolha de
+   Ícones (`lc_icons`, `pad::family`); barra de rolagem na lista. Falta decidir
+   com ela: Restaurar padrões por aba (hoje) ou geral (antigo).
 4. **Update:** `ureq` + `rustls`, `p256` para a assinatura, `zip`; mesma
    mensagem assinada e mesma chave, reabre com `--updated`; teste com
    `--update-api` num servidor local (selftest update).

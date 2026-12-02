@@ -210,6 +210,14 @@ static void host_keys_defaults(void) {
     host_keymap_set(HOST_KEYMAP_SCANLINES, 0, 0);   /* the CRT filter has F6 */
 }
 
+/* WA2_ICONS_* run as LC_ICONS_* */
+int lc_icons(void) { return s_c.icons; }
+int lc_icons_row(int tab) {
+    for (int r = 0; row(tab, r); r++)
+        if (row(tab, r)->kind == R_ICONS) return r;
+    return -1;
+}
+
 int lc_tab_defaults(int tab) {
     if (tab == TAB_PAD) {
         wa2_controls_defaults(&s_c, 1, 0);

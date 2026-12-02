@@ -32,10 +32,28 @@ pub enum Nav {
 /// button capture.
 pub type PadInput = (Option<Nav>, Option<&'static str>);
 
-/// The controllers open now and their names, kept by the pad thread.
-static OPEN: Mutex<Vec<(SDL_JoystickID, String)>> = Mutex::new(Vec::new());
+/// Whose button pictures a controller has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    PlayStation,
+    Xbox,
+    Nintendo,
+}
 
-fn open() -> MutexGuard<'static, Vec<(SDL_JoystickID, String)>> {
+impl Family {
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::PlayStation => "PlayStation",
+            Family::Xbox => "Xbox",
+            Family::Nintendo => "Nintendo",
+        }
+    }
+}
+
+/// The controllers open now, their names and families, kept by the pad thread.
+static OPEN: Mutex<Vec<(SDL_JoystickID, String, Family)>> = Mutex::new(Vec::new());
+
+fn open() -> MutexGuard<'static, Vec<(SDL_JoystickID, String, Family)>> {
     OPEN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -48,14 +66,26 @@ pub fn name() -> Option<String> {
     open().last().map(|p| p.1.clone())
 }
 
+/// The last controller plugged in's family. PSX_LAUNCHER_TEST_PAD (none, ps,
+/// xbox, switch) stands in for it in the photo tests.
+pub fn family() -> Option<Family> {
+    match std::env::var("PSX_LAUNCHER_TEST_PAD").as_deref() {
+        Ok("none") => None,
+        Ok("ps") => Some(Family::PlayStation),
+        Ok("xbox") => Some(Family::Xbox),
+        Ok("switch") => Some(Family::Nintendo),
+        _ => open().last().map(|p| p.2),
+    }
+}
+
 /// As the old launchers named it: SDL's name, and the family of its pictures.
-fn describe(pad: *mut SDL_Gamepad) -> String {
+fn describe(pad: *mut SDL_Gamepad) -> (String, Family) {
     // SAFETY: pad is open; SDL keeps the name until it closes.
     let name = unsafe { SDL_GetGamepadName(pad) };
     let name = if name.is_null() { String::new() } else { unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned() };
     let kind = unsafe { SDL_GetGamepadType(pad) };
     let family = if [SDL_GAMEPAD_TYPE_PS3, SDL_GAMEPAD_TYPE_PS4, SDL_GAMEPAD_TYPE_PS5].contains(&kind) {
-        "PlayStation"
+        Family::PlayStation
     } else if [
         SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,
         SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT,
@@ -64,11 +94,11 @@ fn describe(pad: *mut SDL_Gamepad) -> String {
     ]
     .contains(&kind)
     {
-        "Nintendo"
+        Family::Nintendo
     } else {
-        "Xbox"
+        Family::Xbox
     };
-    format!("{} ({family})", if name.is_empty() { "Controller" } else { &name })
+    (format!("{} ({})", if name.is_empty() { "Controller" } else { &name }, family.name()), family)
 }
 
 const REPEAT_DELAY: Duration = Duration::from_millis(400);
@@ -172,7 +202,8 @@ fn handle(event: SDL_Event, tx: &UnboundedSender<PadInput>, held: &mut Option<(N
             let id = unsafe { event.gdevice.which };
             let pad = unsafe { SDL_OpenGamepad(id) };
             if !pad.is_null() {
-                open().push((id, describe(pad)));
+                let (name, family) = describe(pad);
+                open().push((id, name, family));
             }
             send(None, None, held) // the window shows the controller in use
         }

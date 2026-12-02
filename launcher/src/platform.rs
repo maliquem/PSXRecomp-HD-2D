@@ -333,3 +333,23 @@ pub fn pick_cue(owner: isize, title: &str, filter_name: &str, start: Option<&Pat
         path.map(PathBuf::from)
     }
 }
+
+/// Whether a screen is in HDR now ("Use HDR" in Windows): an output whose
+/// colors are HDR10's. Asked each time Settings opens; cheap.
+pub fn screen_in_hdr() -> bool {
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
+    use windows::core::Interface as _;
+    // SAFETY: COM objects this function creates and drops; no pointers kept.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return false };
+        (0..).map_while(|a| factory.EnumAdapters1(a).ok()).any(|adapter| {
+            (0..).map_while(|o| adapter.EnumOutputs(o).ok()).any(|output| {
+                output
+                    .cast::<IDXGIOutput6>()
+                    .and_then(|o6| o6.GetDesc1())
+                    .is_ok_and(|d| d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)
+            })
+        })
+    }
+}

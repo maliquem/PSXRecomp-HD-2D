@@ -14,7 +14,7 @@ use super::{LangChoice, LauncherView, Screen};
 use crate::controls::{self, Controls};
 use crate::files;
 use crate::options::{self, Loaded, Options, Why};
-use crate::pad::Nav;
+use crate::pad::{Family, Nav};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -48,8 +48,12 @@ pub struct SettingsState {
     loaded: Loaded,
     vulkan: bool,
     hdr: bool,
+    /// A screen is in HDR in Windows now.
+    screen_hdr: bool,
     /// The Custom profile's values, kept when a profile replaced them.
     custom: Option<Vec<i32>>,
+    /// The profile picked or read last: a step from Custom goes back to it.
+    last_profile: Option<i32>,
     /// The rows list scrolls when a tab has more rows than fit.
     scroll: ScrollHandle,
     /// The Controls window's tab, apart from the Settings window's.
@@ -79,6 +83,10 @@ struct Row {
     head: bool,
     /// Another row of the tab has the same key: its name.
     clash: Option<SharedString>,
+    /// What the option waits for, always under its help.
+    tail: Option<SharedString>,
+    /// A warning under the help, in the warning color.
+    warn: Option<SharedString>,
 }
 
 impl Row {
@@ -89,7 +97,7 @@ impl Row {
 
 impl SettingsState {
     pub fn new() -> Self {
-        SettingsState { tab: 0, focus: 0, opts: Options::new(), loaded: Loaded::NoFile, vulkan: true, hdr: false, custom: None, scroll: ScrollHandle::new(), ctl_tab: 0, ctl: Controls::new(), capture: None, held: Modifiers::default(), face_capture: None }
+        SettingsState { tab: 0, focus: 0, opts: Options::new(), loaded: Loaded::NoFile, vulkan: true, hdr: false, screen_hdr: false, custom: None, last_profile: None, scroll: ScrollHandle::new(), ctl_tab: 0, ctl: Controls::new(), capture: None, held: Modifiers::default(), face_capture: None }
     }
 }
 
@@ -98,6 +106,17 @@ fn lang_index(choice: LangChoice) -> usize {
         LangChoice::System => 0,
         LangChoice::Fixed(Lang::En) => 1,
         LangChoice::Fixed(Lang::Pt) => 2,
+    }
+}
+
+/// What an option waits for, as the line under its help says it.
+fn need_text(t: &Text, why: Why) -> &'static str {
+    match why {
+        Why::Fix3d => t.need_3dfix,
+        Why::Crt | Why::CrtLacks => t.need_crt,
+        Why::Curve => t.need_curve,
+        Why::Gi => t.need_gi,
+        Why::Filter => t.need_filter,
     }
 }
 
@@ -142,7 +161,36 @@ fn profile_order(count: i32) -> Vec<i32> {
     (1..count).chain([0]).collect()
 }
 
+impl SettingsState {
+    /// The controls' files, for the game's Icons choice before Controls opens.
+    pub fn load_controls(&mut self, dir: &std::path::Path) {
+        self.ctl.load(dir);
+    }
+}
+
+/// The keys the hint bar names: a controller's buttons, or the keyboard's.
+pub(super) struct HintKeys {
+    pub confirm: &'static str,
+    pub back: &'static str,
+    pub tabs: &'static str,
+    pub manual: &'static str,
+}
+
 impl LauncherView {
+    /// The hints follow what is in use: a controller's own buttons (or the
+    /// pictures the game's Icons row picked), the keyboard's keys when there is
+    /// no controller or Icons says Keyboard.
+    pub(super) fn hint_keys(&self) -> HintKeys {
+        let family = crate::pad::family().and_then(|pad| self.settings.ctl.icons().unwrap_or(Some(pad)));
+        let (confirm, back, manual, tabs) = match family {
+            Some(Family::PlayStation) => ("✕", "○", "△", "L1 R1"),
+            Some(Family::Xbox) => ("A", "B", "Y", "LB RB"),
+            Some(Family::Nintendo) => ("B", "A", "X", "L R"),
+            None => ("Enter", "Esc", "F1", "Q E"),
+        };
+        HintKeys { confirm, back, tabs, manual }
+    }
+
     /// Reads the game's files again: the game may have changed them.
     pub(super) fn settings_enter(&mut self) {
         let dir = self.flow.player.udir.clone();
@@ -157,7 +205,12 @@ impl LauncherView {
         s.loaded = s.opts.load(&dir);
         s.vulkan = files::renderer_vulkan_load(&dir);
         s.hdr = files::hdr_load(&dir);
+        s.screen_hdr = crate::platform::screen_in_hdr();
         s.custom = None;
+        let now = s.opts.profile_now();
+        if now != 0 {
+            s.last_profile = Some(now);
+        }
         self.settings.tab = self.settings.tab.min(self.tabs().len() - 1);
         self.first_focusable();
     }
@@ -205,6 +258,8 @@ impl LauncherView {
             profiled: false,
             head: false,
             clash: None,
+            tail: None,
+            warn: None,
         };
         match self.tab() {
             Tab::Controls(i) => (0..self.settings.ctl.rows(i)).map(|r| self.control_row(i, r)).collect(),
@@ -252,27 +307,41 @@ impl LauncherView {
             profiled: false,
             head: false,
             clash: None,
+            tail: None,
+            warn: None,
         };
         match r {
             options::Row::Look => two(Kind::Look, t.look, t.look_original, t.look_enhanced, o.look_enhanced() as usize, t.look_help, 0),
             options::Row::Renderer => two(Kind::Renderer, t.renderer, "Vulkan", "OpenGL", (!s.vulkan) as usize, t.renderer_help, 0),
-            options::Row::Hdr => two(Kind::Hdr, "HDR", t.on, t.off, (!s.hdr) as usize, t.hdr_help, 1),
+            options::Row::Hdr => {
+                let help = if s.screen_hdr { t.hdr_help_screen } else { t.hdr_help };
+                let mut row = two(Kind::Hdr, "HDR", t.on, t.off, (!s.hdr) as usize, help, 1);
+                row.warn = (s.hdr && !s.screen_hdr).then(|| t.hdr_no_screen.into());
+                row
+            }
             options::Row::Profile => {
                 let order = self.profile_values();
                 let now = o.profile_now();
+                let mut help = o.profile_help(now, pt);
+                if let Some(gpu) = o.profile_for_gpu().filter(|&g| g != now) {
+                    help = format!("{help}\n{}", fill(t.profile_gpu, &[("name", &o.profile_name(gpu, pt))]));
+                }
+                let back = if now == 0 { s.last_profile } else { None };
                 Row {
                     kind: Kind::Profile,
                     name: t.profile.into(),
                     value: o.profile_name(now, pt).into(),
                     index: order.iter().position(|&p| p == now).unwrap_or(0),
                     count: order.len(),
-                    wraps: order.len() == 2,
+                    wraps: true,
                     off: None,
-                    help: o.profile_help(now, pt).into(),
+                    help: help.into(),
                     weight: 0,
                     profiled: false,
                     head: false,
                     clash: None,
+                    tail: back.map(|p| fill(t.profile_back, &[("name", &o.profile_name(p, pt))]).into()),
+                    warn: None,
                 }
             }
             options::Row::Option(i) => {
@@ -290,6 +359,14 @@ impl LauncherView {
                 } else {
                     None
                 };
+                let mut needs: Vec<&str> = o.needs(i).into_iter().map(|w| need_text(t, w)).collect();
+                if flags & options::UNDER_HDR != 0 {
+                    needs.push(t.need_hdr);
+                }
+                if flags & options::VULKAN != 0 {
+                    needs.push(t.need_vulkan);
+                }
+                let soon = flags & options::SOON != 0;
                 Row {
                     kind: Kind::Opt(i),
                     name: o.name(i, pt).into(),
@@ -303,6 +380,8 @@ impl LauncherView {
                     profiled: flags & options::PROFILE != 0,
                     head: false,
                     clash: None,
+                    tail: (!soon && !needs.is_empty()).then(|| format!("{}.", needs.join(" · ")).into()),
+                    warn: (!soon && flags & options::UNDER_HDR != 0 && s.hdr && !s.screen_hdr).then(|| t.hdr_no_screen.into()),
                 }
             }
         }
@@ -334,6 +413,12 @@ impl LauncherView {
             })
             .flatten()
             .map(|o| c.label(tab, o, pt).into());
+        // Auto names the controller it follows, as the old launcher did (none: PlayStation's)
+        let value = if c.icons_row(tab) == Some(r) && index == 0 {
+            format!("{value} ({})", crate::pad::family().unwrap_or(Family::PlayStation).name())
+        } else {
+            value
+        };
         let help = c.help(tab, r, pt);
         let help = if help.is_empty() && kind == controls::Kind::Key { self.text().key_row_help.to_owned() } else { help };
         Row {
@@ -349,6 +434,8 @@ impl LauncherView {
             profiled: false,
             head: kind == controls::Kind::Head,
             clash,
+            tail: None,
+            warn: None,
         }
     }
 
@@ -573,7 +660,11 @@ impl LauncherView {
                     saved = self.settings.opts.save_host(&dir, o);
                 }
             }
-            Kind::Profile => self.set_profile(self.profile_values()[next]),
+            Kind::Profile => {
+                // from Custom either way goes back to the profile left last
+                let back = if self.settings.opts.profile_now() == 0 { self.settings.last_profile } else { None };
+                self.set_profile(back.unwrap_or(self.profile_values()[next]));
+            }
             Kind::Look => self.set_look(next == 1),
             Kind::Renderer => {
                 self.settings.vulkan = next == 0;
@@ -611,6 +702,9 @@ impl LauncherView {
 
     /// Leaving Custom keeps its values, so picking Custom brings them back.
     fn set_profile(&mut self, p: i32) {
+        if p != 0 {
+            self.settings.last_profile = Some(p);
+        }
         let o = &mut self.settings.opts;
         if p == 0 {
             if let Some(values) = self.settings.custom.clone() {
@@ -742,13 +836,15 @@ impl LauncherView {
         let t = self.text();
         let small = pixel_size(15., scale);
         let col = div().w(px(220.)).flex_shrink_0().flex().flex_col().gap(px(10.)).text_size(small);
+        let on_now = |col: Div| match self.on_now() {
+            Some((line, heavy)) => col.child(div().text_color(if heavy { p.warning } else { p.muted }).child(line)),
+            None => col,
+        };
         let Some(row) = rows.get(self.settings.focus) else {
             if !self.has_defaults() {
                 return col;
             }
-            return col
-                .child(div().text_color(p.primary).child(t.tab_defaults))
-                .child(div().text_color(p.foreground).child(t.tab_defaults_help));
+            return on_now(col.child(div().text_color(p.primary).child(t.tab_defaults)).child(div().text_color(p.foreground).child(t.tab_defaults_help)));
         };
         if self.capturing() {
             return col.child(div().text_color(p.primary).child(t.press_key)).child(div().text_color(p.foreground).child(t.press_key_help));
@@ -771,8 +867,11 @@ impl LauncherView {
             }
         }
         let title = if row.count <= 1 && row.value.is_empty() { row.name.to_string() } else { format!("{}: {}", row.name, row.value) };
-        col.child(div().text_color(p.primary).child(title))
+        let col = col
+            .child(div().text_color(p.primary).child(title))
             .child(div().text_color(p.foreground).child(row.help.clone()))
+            .when_some(row.warn.clone(), |el, warn| el.child(div().text_color(p.warning).child(warn)))
+            .when_some(row.tail.clone(), |el, tail| el.child(div().text_color(p.muted).child(tail)))
             .when_some(row.clash.clone(), |el, other| el.child(div().text_color(p.warning).child(fill(t.same_key, &[("row", &other)]))))
             .when(row.weight > 0, |el| {
                 el.child(
@@ -788,7 +887,38 @@ impl LauncherView {
                 )
             })
             .when(row.profiled && self.settings.opts.profiles() > 1, |el| el.child(div().text_color(p.muted).child(t.profiled)))
-            .children(notes.into_iter().map(|n| div().text_color(p.muted).child(n)))
+            .children(notes.into_iter().map(|n| div().text_color(p.muted).child(n)));
+        on_now(col)
+    }
+
+    /// "On now: N heavy, M medium, L light": the options that cost something
+    /// now, on the game's tabs; true when one is heavy. None when the game
+    /// does not say its options' off values.
+    fn on_now(&self) -> Option<(String, bool)> {
+        if !matches!(self.tab(), Tab::Options(_)) {
+            return None;
+        }
+        let s = &self.settings;
+        let o = &s.opts;
+        let mut n = [0; 4];
+        for i in 0..o.count() {
+            let (flags, w) = (o.flags(i), o.weight(i));
+            if w == 0 {
+                continue;
+            }
+            let off = o.off_value(i)?;
+            let idle = flags & options::SOON != 0
+                || (flags & options::VULKAN != 0 && !s.vulkan)
+                || (flags & options::UNDER_HDR != 0 && !s.hdr)
+                || o.why(i).is_some()
+                || o.get(i) == off;
+            if !idle {
+                n[w as usize] += 1;
+            }
+        }
+        let count = |w: usize| n[w].to_string();
+        let line = fill(self.text().on_now, &[("heavy", &count(3)), ("medium", &count(2)), ("light", &count(1))]);
+        Some((line, n[3] > 0))
     }
 
     pub(super) fn render_settings(&self, p: &Palette, scale: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -883,14 +1013,16 @@ impl LauncherView {
                 None => {
                     let first = !row.wraps && row.index == 0;
                     let last = !row.wraps && row.index + 1 == row.count;
+                    // one width for every row, so the arrows line up whatever the value
                     div()
-                        .min_w(px(168.))
+                        .w(px(230.))
+                        .flex_none()
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap(px(8.))
                         .child(arrow("<", -1, first))
-                        .child(div().flex_1().flex().justify_center().child(row.value.clone()))
+                        .child(div().flex_1().min_w_0().flex().justify_center().child(row.value.clone()))
                         .child(arrow(">", 1, last))
                 }
             };
@@ -992,7 +1124,8 @@ impl LauncherView {
                     .pb(px(16.))
                     .flex()
                     .gap(px(20.))
-                    .child(list)
+                    // the rows end 18 px short of the edge: the scroll bar's lane
+                    .child(div().relative().flex_1().min_w_0().flex().child(list.pr(px(18.))).child(super::panels::scrollbar(&self.settings.scroll, p)))
                     .child(self.caption(p, scale, &rows)),
             )
             .child(footer);

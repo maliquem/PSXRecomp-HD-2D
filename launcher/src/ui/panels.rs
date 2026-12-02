@@ -557,3 +557,29 @@ impl LauncherView {
         )
     }
 }
+
+/// Where a scrolling box is, when its content is longer than it: drawn at paint
+/// time, after the content's layout, so it always matches what is on screen.
+/// Laid over the box (absolute), in its right 12 px, clear of a focus line.
+pub(super) fn scrollbar(s: &ScrollHandle, p: &Palette) -> impl IntoElement {
+    let s = s.clone();
+    let (track, thumb) = (p.border, p.muted);
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let (max, view) = (s.max_offset().y, s.bounds().size.height);
+            if max <= px(1.) || view <= px(0.) {
+                return;
+            }
+            let x = bounds.right() - px(12.);
+            let h = bounds.size.height - px(12.);
+            let thumb_h = (h * (view / (view + max))).max(px(30.));
+            let top = (h - thumb_h) * (-s.offset().y / max).clamp(0., 1.);
+            let y = bounds.top() + px(6.);
+            window.paint_quad(gpui_kit::fill(Bounds::new(point(x, y), size(px(4.), h)), track));
+            window.paint_quad(gpui_kit::fill(Bounds::new(point(x, y + top), size(px(4.), thumb_h)), thumb));
+        },
+    )
+    .absolute()
+    .inset_0()
+}

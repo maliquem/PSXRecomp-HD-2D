@@ -46,7 +46,8 @@ logo = "launcher_art/logo.png"
 [options]
 # shortcut: absolute path while the launcher lives in the framework; ../src/shared once it moves to the game repo (step 7)
 adapter = "options.c"
-sources = ["K:/src/BreathOfFire4Recomp/src/shared/bof4_options.c"]
+# bof4_gpu_pick.c: the profile suggested for the graphics card (the framework's quality_tier)
+sources = ["K:/src/BreathOfFire4Recomp/src/shared/bof4_options.c", "K:/src/BreathOfFire4Recomp/src/shared/bof4_gpu_pick.c"]
 pt = "options_pt.toml"
 
 [controls]

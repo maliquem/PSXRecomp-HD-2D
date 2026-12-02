@@ -54,6 +54,12 @@ int lo_option_default(int o);
 int lo_option_weight(int o);         /* 0 nothing worth saying, 1 light, 2 medium, 3 heavy */
 int lo_option_flags(int o);
 int lo_option_why(int o);            /* LO_WHY_* with the values now */
+/* What the option may wait for, whatever the values now: 1 << LO_WHY_* bits
+ * (the launcher lists them under its help). */
+int lo_option_needs(int o);
+/* The value at which the option does nothing and costs nothing; -1 when the
+ * game does not say (no "on now" count then). */
+int lo_option_off_value(int o);
 
 int lo_get(int o);
 void lo_set(int o, int v);           /* clamped to the option's values */
@@ -74,6 +80,7 @@ const char *lo_profile_name(int p);
 const char *lo_profile_help(int p);
 int lo_profile_now(void);
 void lo_profile_set(int p);
+int lo_profile_for_gpu(void);        /* made for this PC's graphics card; 0: none */
 
 /* Visual (games with LO_ROW_LOOK): 0 Original, 1 Enhanced. lo_look_values
  * writes the look's rows as text (for the launcher's ini) and returns its

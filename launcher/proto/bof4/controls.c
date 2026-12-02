@@ -235,6 +235,14 @@ int lc_key_mods(int tab, int r) {
 static int pad_key(const Bof4CtlRow *k) { return k && (k->kind == BOF4_R_KEY_DIR || k->kind == BOF4_R_KEY_PSX); }
 int lc_key_takes(int tab, int r, int other) { return pad_key(key_row(tab, r)) && pad_key(key_row(tab, other)); }
 
+/* BOF4_ICON_* run as LC_ICONS_* (no Keyboard choice) */
+int lc_icons(void) { return s_icons; }
+int lc_icons_row(int tab) {
+    for (int r = 0; row(tab, r); r++)
+        if (row(tab, r)->extra == ROW_ICONS) return r;
+    return -1;
+}
+
 /* ---- defaults and files ------------------------------------------------------------ */
 int lc_tab_defaults(int tab) {
     switch (tab) {

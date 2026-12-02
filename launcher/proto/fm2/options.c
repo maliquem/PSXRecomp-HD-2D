@@ -98,6 +98,9 @@ const char *lo_profile_name(int p) { return p >= 0 && p < FM2_PROFILE_COUNT ? fm
 const char *lo_profile_help(int p) { return p >= 0 && p < FM2_PROFILE_COUNT ? fm2_profile_help[p] : ""; }
 int lo_profile_now(void) { return fm2_profile_now(&s_g); }
 void lo_profile_set(int p) { fm2_profile_set(&s_g, p); }
+int lo_profile_for_gpu(void) { return 0; }
+int lo_option_needs(int o) { return opt(o) && (opt(o)->flags & FM2_OPT_UNDER_CRT) ? 1 << LO_WHY_CRT_LACKS : 0; }
+int lo_option_off_value(int o) { (void)o; return -1; }
 
 /* No Visual row in this game. */
 int lo_look_now(void) { return 0; }

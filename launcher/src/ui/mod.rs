@@ -161,6 +161,9 @@ impl LauncherView {
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| this.upgrade().is_none_or(|view| !view.read(cx).upd.applying()));
         view.build_menu();
+        // the game's Icons choice, which the hints follow
+        let udir = view.flow.player.udir.clone();
+        view.settings.load_controls(&udir);
         view
     }
 
@@ -190,7 +193,8 @@ impl LauncherView {
 
     pub fn nav(&mut self, input: Nav, cx: &mut Context<Self>) {
         if input == Nav::Manual {
-            let free = self.flow.modal.is_none() && !self.flow.launching && !self.capturing();
+            // not while the save states are restamped: that window does not let go until done
+            let free = self.flow.modal.is_none() && !self.flow.launching && !self.capturing() && !self.upd.restamping();
             if free && self.game.manual.is_some() && self.screen != Screen::Manual {
                 self.open_manual(cx);
             }

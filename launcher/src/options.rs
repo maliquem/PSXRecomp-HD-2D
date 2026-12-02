@@ -26,6 +26,8 @@ mod sys {
         pub fn lo_option_weight(o: c_int) -> c_int;
         pub fn lo_option_flags(o: c_int) -> c_int;
         pub fn lo_option_why(o: c_int) -> c_int;
+        pub fn lo_option_needs(o: c_int) -> c_int;
+        pub fn lo_option_off_value(o: c_int) -> c_int;
         pub fn lo_get(o: c_int) -> c_int;
         pub fn lo_set(o: c_int, v: c_int);
         pub fn lo_load(ss: c_int, window_width: c_int) -> c_int;
@@ -37,6 +39,7 @@ mod sys {
         pub fn lo_profile_help(p: c_int) -> *const c_char;
         pub fn lo_profile_now() -> c_int;
         pub fn lo_profile_set(p: c_int);
+        pub fn lo_profile_for_gpu() -> c_int;
         pub fn lo_look_now() -> c_int;
         pub fn lo_look_values(out: *mut c_char, size: c_int) -> c_int;
         pub fn lo_look_set(enhanced: c_int, saved: *const c_char);
@@ -70,6 +73,9 @@ pub enum Why {
     Gi,
     Filter,
 }
+
+/// LO_WHY_* 1.. in order.
+const WHYS: [Why; 6] = [Why::Fix3d, Why::Crt, Why::CrtLacks, Why::Curve, Why::Gi, Why::Filter];
 
 /// What lo_load found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -237,15 +243,27 @@ impl Options {
 
     pub fn why(&self, o: i32) -> Option<Why> {
         // SAFETY: plain call.
-        match unsafe { sys::lo_option_why(o) } {
-            1 => Some(Why::Fix3d),
-            2 => Some(Why::Crt),
-            3 => Some(Why::CrtLacks),
-            4 => Some(Why::Curve),
-            5 => Some(Why::Gi),
-            6 => Some(Why::Filter),
-            _ => None,
-        }
+        let n = unsafe { sys::lo_option_why(o) };
+        usize::try_from(n - 1).ok().and_then(|i| WHYS.get(i).copied())
+    }
+
+    /// What the option may wait for, whatever the values now.
+    pub fn needs(&self, o: i32) -> Vec<Why> {
+        // SAFETY: plain call.
+        let bits = unsafe { sys::lo_option_needs(o) };
+        WHYS.iter().enumerate().filter(|(i, _)| bits & (1 << (i + 1)) != 0).map(|(_, w)| *w).collect()
+    }
+
+    /// The value at which the option does nothing; None when the game does not say.
+    pub fn off_value(&self, o: i32) -> Option<i32> {
+        // SAFETY: plain call.
+        Some(unsafe { sys::lo_option_off_value(o) }).filter(|&v| v >= 0)
+    }
+
+    /// The profile made for this PC's graphics card; None when there is none.
+    pub fn profile_for_gpu(&self) -> Option<i32> {
+        // SAFETY: plain call; the game asks the hardware once and keeps the answer.
+        Some(unsafe { sys::lo_profile_for_gpu() }).filter(|&p| p > 0 && p < self.profiles())
     }
 
     pub fn get(&self, o: i32) -> i32 {

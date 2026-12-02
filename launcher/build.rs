@@ -78,8 +78,15 @@ fn main() {
 fn compile_game_options(adapter: &Path, sources: &[PathBuf]) {
     let c_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("c");
     println!("cargo:rerun-if-changed={}", c_dir.join("launcher_options.h").display());
+    let framework = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
     let mut build = cc::Build::new();
-    build.file(adapter).files(sources).include(&c_dir);
+    build
+        .file(adapter)
+        .files(sources)
+        .include(&c_dir)
+        .include(framework.join("runtime/include"))
+        .include(Path::new(sdl3_src::SOURCE_DIR).join("include"))
+        .define("PSX_SDL3", None);
     for s in sources {
         build.include(s.parent().unwrap());
         println!("cargo:rerun-if-changed={}", s.with_extension("h").display());
@@ -110,7 +117,8 @@ fn compile_game_controls(adapter: &Path, sources: &[PathBuf]) {
 
 fn compile_framework_c() {
     let framework = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-    let sources = ["runtime/src/psx_keybinds.c", "runtime/src/host_keymap.c"];
+    // quality_*: the graphics card's class, for a game's suggested profile
+    let sources = ["runtime/src/psx_keybinds.c", "runtime/src/host_keymap.c", "runtime/src/quality_tier.c", "runtime/src/quality_probe.c"];
     for s in sources {
         println!("cargo:rerun-if-changed={}", framework.join(s).display());
     }

@@ -93,6 +93,18 @@ int lo_option_why(int o) {
     return LO_WHY_FILTER;   /* the two edge rows */
 }
 
+int lo_option_needs(int o) {
+    const Bof4Option *p = opt(o);
+    if (!p) return 0;
+    int n = (p->flags & BOF4_OPT_NEEDS_3DFIX ? 1 << LO_WHY_3DFIX : 0) | (p->flags & BOF4_OPT_UNDER_CRT ? 1 << LO_WHY_CRT_LACKS : 0);
+    if (!strcmp(p->key, "crt.curvature")) n |= 1 << LO_WHY_CURVE;
+    if (!strcmp(p->key, "lights.night")) n |= 1 << LO_WHY_3DFIX | 1 << LO_WHY_GI;
+    if (!strcmp(p->key, "filter.texture_edges") || !strcmp(p->key, "filter.sprite_edges")) n |= 1 << LO_WHY_FILTER;
+    return n;
+}
+
+int lo_option_off_value(int o) { return opt(o) ? bof4_option_off_value(opt(o)) : -1; }
+
 /* The game keeps the profile it is in (effects.profile) next to the rows. */
 static void note_profile(void) { set_key("effects.profile", bof4_profile_now(&s_g, 15)); }
 
@@ -158,6 +170,8 @@ void lo_profile_set(int p) {
     bof4_profile_set(&s_g, p, 15);
     note_profile();
 }
+/* BOF4_PROFILE_CUSTOM (0) is "none", as lo_profile_for_gpu says */
+int lo_profile_for_gpu(void) { return bof4_profile_for_gpu(); }
 
 /* ---- Visual: Original / Enhanced -----------------------------------------------
  * The look's rows: everything but window, size, sync, scaling, resolution and

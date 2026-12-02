@@ -59,6 +59,12 @@ int lc_key_takes(int tab, int r, int other);
 /* The tab back to the game's defaults; returns LC_*. */
 int lc_tab_defaults(int tab);
 
+/* The game's button pictures (its Icons row), which the launcher's own hints
+ * follow too. AUTO: the controller in use. */
+enum { LC_ICONS_AUTO, LC_ICONS_PLAYSTATION, LC_ICONS_XBOX, LC_ICONS_NINTENDO, LC_ICONS_KEYBOARD };
+int lc_icons(void);            /* LC_ICONS_*; AUTO when the game has no such choice */
+int lc_icons_row(int tab);     /* the Icons row of tab, or -1 */
+
 /* The game's own files, in the current directory (the launcher makes it the
  * game folder around these calls), read after the framework's files and
  * lc_faces_from_sources. lc_load returns the LC_* a migration changed (saved

@@ -122,6 +122,8 @@ impl LauncherView {
         self.manual_load(lang, cx);
         self.manual.chapter = 0;
         self.screen = Screen::Manual;
+        // the language row when there is no chapter (its file is missing)
+        self.flow.act_focus = 0;
         self.focus_act(Act::Chapter(0));
     }
 
@@ -247,42 +249,16 @@ impl LauncherView {
         true
     }
 
-    /// Where the text is, when it is longer than its box. Drawn at paint time,
-    /// after the text's layout, so it always matches the chapter on screen.
-    fn manual_scrollbar(&self, p: &Palette) -> impl IntoElement {
-        let s = self.manual.scroll.clone();
-        let (track, thumb) = (p.border, p.muted);
-        canvas(
-            |_, _, _| {},
-            move |bounds, (), window, _| {
-                let (max, view) = (s.max_offset().y, s.bounds().size.height);
-                if max <= px(1.) || view <= px(0.) {
-                    return;
-                }
-                // inside the page's right margin, clear of the focus line on every side
-                let x = bounds.right() - px(12.);
-                let h = bounds.size.height - px(12.);
-                let thumb_h = (h * (view / (view + max))).max(px(30.));
-                let top = (h - thumb_h) * (-s.offset().y / max).clamp(0., 1.);
-                let y = bounds.top() + px(6.);
-                window.paint_quad(fill(Bounds::new(point(x, y), size(px(4.), h)), track));
-                window.paint_quad(fill(Bounds::new(point(x, y + top), size(px(4.), thumb_h)), thumb));
-            },
-        )
-        .absolute()
-        .inset_0()
-    }
-
     fn rich_text(&self, p: &Palette, r: &Rich) -> StyledText {
         let bold = HighlightStyle { color: Some(p.primary), ..Default::default() };
         StyledText::new(r.text.clone()).with_highlights(r.bold.iter().map(|range| (range.clone(), bold)))
     }
 
-    fn manual_block(&self, p: &Palette, scale: f32, b: &Block) -> AnyElement {
+    fn manual_block(&self, p: &Palette, scale: f32, b: &Block, first: bool) -> AnyElement {
         match b {
             Block::Section(t) => div()
-                .pt(px(14.))
-                .pb(px(4.))
+                .pt(px(if first { 0. } else { 16. }))
+                .pb(px(6.))
                 .font_family(p.display_family.clone())
                 .text_size(pixel_size(20., scale))
                 .child(t.clone())
@@ -290,7 +266,7 @@ impl LauncherView {
             Block::Bullet(r) => div()
                 .flex()
                 .gap(px(10.))
-                .py(px(4.))
+                .py(px(6.))
                 .child(div().flex_none().mt(px(9.)).size(px(6.)).bg(p.primary))
                 .child(div().flex_1().min_w_0().child(self.rich_text(p, r)))
                 .into_any_element(),
@@ -326,14 +302,15 @@ impl LauncherView {
                 .id(act.id())
                 .relative()
                 .min_h(px(40.))
-                .pl(px(20.))
+                .pl(px(40.))
+                .text_size(pixel_size(16., scale))
                 .pr(px(10.))
                 .py(px(6.))
                 .flex()
                 .items_center()
                 .text_color(ink)
                 .cursor_pointer()
-                .when(i == self.manual.chapter, |el| el.child(div().absolute().left(px(6.)).top(px(16.)).size(px(6.)).bg(p.primary)))
+                .when(i == self.manual.chapter, |el| el.child(div().absolute().left(px(20.)).top(px(17.)).size(px(6.)).bg(p.primary)))
                 .when(here, |el| el.bg(p.selection).child(div().absolute().inset_0().border_1().border_color(p.selection_line)))
                 .on_mouse_move(cx.listener(move |view, _: &MouseMoveEvent, _, cx| {
                     if view.focused_act() != Some(act) {
@@ -362,20 +339,21 @@ impl LauncherView {
             .pl(px(4.))
             .pr(px(18.))
             .pb(px(20.))
-            .line_height(relative(1.5))
+            .text_size(pixel_size(16., scale))
+            .line_height(relative(1.65))
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
                 view.focus_act(Act::ManualText);
                 cx.notify();
             }))
             .when(doc.chapters.is_empty(), |el| el.child(div().text_color(p.muted).child(t.manual_missing)))
-            .children(blocks.iter().map(|b| self.manual_block(p, scale, b)));
+            .children(blocks.iter().enumerate().map(|(i, b)| self.manual_block(p, scale, b, i == 0)));
         let page = div()
             .relative()
             .flex_1()
             .min_w_0()
             .h_full()
             .child(page)
-            .child(self.manual_scrollbar(p))
+            .child(super::panels::scrollbar(&self.manual.scroll, p))
             .when(text_focused, |el| el.child(div().absolute().inset_0().border_1().border_color(p.selection_line)));
 
         let body = div()
