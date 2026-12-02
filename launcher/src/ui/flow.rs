@@ -794,7 +794,7 @@ impl LauncherView {
         let p = &self.flow.player;
         let first = if !p.setup_done() || p.needs_install(&self.game) { MenuItem::Install } else { MenuItem::Play };
         let restamp = self.upd.installed > 0 && !p.needs_install(&self.game);
-        let mut menu = vec![first, MenuItem::Settings, MenuItem::Controls, MenuItem::LauncherArt];
+        let mut menu = vec![first, MenuItem::Settings, MenuItem::LauncherArt, MenuItem::Controls];
         if self.game.manual.is_some() {
             menu.push(MenuItem::Manual);
         }

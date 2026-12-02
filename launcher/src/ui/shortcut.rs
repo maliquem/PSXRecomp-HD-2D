@@ -48,6 +48,8 @@ pub struct SteamState {
     thumbs: HashMap<String, Thumb>,
     /// The work under way: 0 art, 1 closing Steam, 2 adding, 3 opening Steam.
     phase: Option<usize>,
+    /// Whether Steam is open is looked at again every two seconds while the window is up.
+    polling: bool,
 }
 
 impl LauncherView {
@@ -126,11 +128,41 @@ impl LauncherView {
         if self.steam.found.is_none() {
             self.steam_look();
         }
+        self.steam_poll(cx);
         let key = self.fields.value(Field::SgdbKey, cx);
         let typing_key = self.focused_act() == Some(Act::Field(Field::SgdbKey));
         if !typing_key && !key.is_empty() && key != self.steam.art_key && !self.steam.art_busy && !self.flow.player.dry_run {
             self.steam_fetch(cx);
         }
+    }
+
+    /// The "close Steam" warning follows Steam while the window is up.
+    fn steam_poll(&mut self, cx: &mut Context<Self>) {
+        if self.steam.polling || self.steam.root.is_some() {
+            return;
+        }
+        self.steam.polling = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let now = cx.background_spawn(async { steam::running() }).await;
+                let go = this.update(cx, |view, cx| {
+                    if !view.steam_here() {
+                        view.steam.polling = false;
+                        return false;
+                    }
+                    if view.steam.phase.is_none() && view.steam.running != now {
+                        view.steam.running = now;
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(go, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn steam_fetch(&mut self, cx: &mut Context<Self>) {
@@ -146,6 +178,8 @@ impl LauncherView {
             let k = key.clone();
             let got = cx.background_spawn(async move { steam::sgdb_fetch(&agent, &k, &search) }).await;
             let _ = this.update(cx, |view, cx| {
+                // the controls change under the focus: it stays on the same one
+                let focused = view.focused_act();
                 view.steam.art_busy = false;
                 match got {
                     Ok(art) => {
@@ -161,6 +195,11 @@ impl LauncherView {
                         view.steam.art = None;
                         view.steam.art_error = Some(steam_error_text(&e, view.text()));
                     }
+                }
+                if let Some(a) = focused {
+                    // the Art window's key field goes once the art is in: Background next
+                    let gone = !view.acts().contains(&a);
+                    view.focus_act(if gone && view.screen == Screen::Art { Act::ArtRow(0) } else { a });
                 }
                 cx.notify();
             });

@@ -165,16 +165,23 @@ pub fn fetch(agent_name: &str, game_id: u32, user: &str, token: &str, cache: &Pa
             (Set { offline: Some(why), ..parse_set(&cached) }, false)
         }
     };
-    let unlocks = fresh.then(|| Some((unlock_ids(&ask("unlocks", &[("h", "0")]).ok()?), unlock_ids(&ask("unlocks", &[("h", "1")]).ok()?)))).flatten();
+    // None: the list is the saved one, and so are the unlocks
+    let unlocks = fresh.then(|| -> Result<_, Error> { Ok((unlock_ids(&ask("unlocks", &[("h", "0")])?), unlock_ids(&ask("unlocks", &[("h", "1")])?))) });
     let (soft, hard) = match unlocks {
-        Some((soft, hard)) => {
+        Some(Ok((soft, hard))) => {
             // "h <id>" lines are Hardcore unlocks, plain ids normal ones
             let mut text: String = soft.iter().map(|id| format!("{id}\n")).collect();
             text.extend(hard.iter().map(|id| format!("h{id}\n")));
             let _ = crate::files::write_file(&unl_file, text.as_bytes());
             (soft, hard)
         }
-        None => read_unlocks(&fs::read_to_string(&unl_file).unwrap_or_default()),
+        failed => {
+            // a new list with the saved unlocks says so, as a saved list does
+            if let Some(Err(why)) = failed {
+                set.offline = Some(why);
+            }
+            read_unlocks(&fs::read_to_string(&unl_file).unwrap_or_default())
+        }
     };
     for a in &mut set.list {
         a.hardcore = hard.contains(&a.id);

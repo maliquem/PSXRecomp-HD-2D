@@ -222,7 +222,9 @@ impl LauncherView {
                             Source::File(f) => read_file(&f),
                         };
                         // only a picture the launcher can show goes in
-                        ok &= bytes.filter(|b| image::load_from_memory(b).is_ok()).is_some_and(|b| crate::files::write_file(&to, &b).is_ok());
+                        ok &= bytes
+                            .filter(|b| image::load_from_memory(b).is_ok())
+                            .is_some_and(|b| to.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && crate::files::write_file(&to, &b).is_ok());
                     }
                     ok
                 })

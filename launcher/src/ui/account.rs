@@ -212,7 +212,8 @@ impl LauncherView {
 
     pub(super) fn achievements_acts(&self) -> Vec<Act> {
         if !self.ra.signed_in() {
-            return vec![Act::RaSignIn, Act::RaGamePage];
+            // on or off also before signing in, as in the old launcher
+            return vec![Act::RaOn, Act::RaSignIn, Act::RaGamePage];
         }
         let mut acts = vec![Act::RaOn];
         if self.ra.set.is_some() {
@@ -229,8 +230,8 @@ impl LauncherView {
         vec![Act::Field(Field::RaUser), Act::Field(Field::RaPass), Act::CreateAccount, Act::LoginCancel, Act::LoginGo]
     }
 
-    /// Left and Right on the window's rows; false leaves the input to `flow_nav`.
-    pub(super) fn achievements_change(&mut self, act: Act, step: isize, cx: &mut Context<Self>) -> bool {
+    /// Left and Right on the window's rows.
+    pub(super) fn achievements_change(&mut self, act: Act, step: isize, cx: &mut Context<Self>) {
         match act {
             Act::RaOn => {
                 self.ra.enabled = !self.ra.enabled;
@@ -240,18 +241,15 @@ impl LauncherView {
                 self.ra.filter = (self.ra.filter as isize + step).rem_euclid(4) as usize;
                 self.ra.scroll.set_offset(point(px(0.), px(0.)));
             }
-            _ => return false,
+            _ => {}
         }
-        true
     }
 
     pub(super) fn achievements_act(&mut self, act: Act, cx: &mut Context<Self>) {
         let game_id = self.ra_game().unwrap_or(0);
         match act {
             Act::RaSignIn => self.open_login(),
-            Act::RaOn | Act::RaFilter => {
-                self.achievements_change(act, 1, cx);
-            }
+            Act::RaOn | Act::RaFilter => self.achievements_change(act, 1, cx),
             Act::RaItem(i) => {
                 if let Some(a) = self.ra.set.as_ref().and_then(|s| s.list.get(i)) {
                     cx.open_url(&ra::achievement_page(a.id));
@@ -544,17 +542,18 @@ impl LauncherView {
         let r = &self.ra;
         let mut side = None;
         let mut buttons = Vec::new();
+        let on = self.choice_row(p, Act::RaOn, t.ra_on_row, if r.enabled { t.ra_on } else { t.ra_off }.into(), cx);
         let body = if !r.signed_in() {
             buttons.push(self.button(p, Act::RaGamePage, t.ra_game_page, Kind::Normal, cx));
             div()
-                .child(div().mb(px(22.)).child(t.ra_lead_out))
+                .child(div().mb(px(18.)).child(t.ra_lead_out))
+                .child(div().mb(px(18.)).child(on))
                 .child(div().flex().child(self.button(p, Act::RaSignIn, t.ra_sign_in_more, Kind::Primary, cx)))
                 .child(div().mt(px(22.)).text_color(p.muted).child(t.ra_hardcore_note))
         } else {
             buttons.push(self.button(p, Act::RaGamePage, t.ra_game_page, Kind::Normal, cx));
             buttons.push(self.button(p, Act::RaSignOut, t.ra_sign_out, Kind::Normal, cx));
             let account = fill(t.ra_account, &[("user", &r.user), ("points", &r.score.to_string())]);
-            let on = self.choice_row(p, Act::RaOn, t.ra_on_row, if r.enabled { t.ra_on } else { t.ra_off }.into(), cx);
             let head = div().flex().flex_col().gap(px(2.)).child(on);
             match &r.set {
                 None if r.loading || r.error.is_none() => div().child(div().mb(px(12.)).text_color(p.muted).child(account)).child(head).child(div().mt(px(18.)).ml(px(44.)).child(t.ra_loading)),
