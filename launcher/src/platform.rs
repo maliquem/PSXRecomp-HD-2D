@@ -306,21 +306,35 @@ pub fn show_window(hwnd: isize, show: bool) {
 /// owned by `owner`, starting in `start`. It blocks until closed: call it off
 /// the UI thread. None: cancelled.
 pub fn pick_file(owner: isize, title: &str, filter_name: &str, spec: &str, start: Option<&Path>) -> Option<PathBuf> {
+    pick(owner, title, Some((filter_name, spec)), start)
+}
+
+/// The same dialog choosing a folder.
+pub fn pick_folder(owner: isize, title: &str, start: Option<&Path>) -> Option<PathBuf> {
+    pick(owner, title, None, start)
+}
+
+/// A file matching `filter` (its name, its spec), or a folder without one.
+fn pick(owner: isize, title: &str, filter: Option<(&str, &str)>, start: Option<&Path>) -> Option<PathBuf> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
-        SIGDN_FILESYSPATH,
+        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem,
+        SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
     };
-    let (name, spec, title) = (wide(filter_name), wide(spec), wide(title));
+    let (name, spec, title) = (wide(filter.map_or("", |f| f.0)), wide(filter.map_or("", |f| f.1)), wide(title));
     // SAFETY: COM on this thread with strings that outlive each call; the
     // returned path is freed with CoTaskMemFree as the API asks.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
-        d.SetOptions(FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
+        if filter.is_some() {
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
+            d.SetOptions(FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
+        } else {
+            d.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+        }
         d.SetTitle(PCWSTR(title.as_ptr())).ok()?;
         if let Some(dir) = start.filter(|d| d.is_dir()) {
             if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(dir).as_ptr()), None) {

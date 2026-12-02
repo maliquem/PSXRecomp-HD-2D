@@ -10164,6 +10164,14 @@ Probes and decodes encoded texture images, using stb_image and WebP, within size
 - `texture_image_probe` (L64) — Checks an encoded texture image against the decoded budget without decoding it and fills the probe result.
 - `texture_image_decode` (L75) — Decodes an encoded texture image into pixels within the decoded budget; returns false with an error message on failure.
 
+### runtime/src/texture_pack_install.cpp
+
+Checks a texture pack folder the player chose, as the runtime will load it (the launcher links it too).
+
+- `normalized` (L18): a game id upper-cased with `_` as `-`, for comparing.
+- `target_matches` (L21): whether a pack target (folder name or game_ids entry) is this game.
+- `gpu_hd_textures_validate_install` (L30): finds the pack folder, checks the game, one pack, no links, every image name, scale and size; writes the resolved folder and "Installed - N validated images" or why not.
+
 ### runtime/src/timers.c
 
 Simulates the console's three root counters: counting, targets, interrupts, clock sources, the debug view and register access.

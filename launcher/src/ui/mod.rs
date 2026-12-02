@@ -4,6 +4,7 @@
 
 mod account;
 mod art;
+mod mods;
 pub mod flow;
 mod manual;
 mod panels;
@@ -25,7 +26,7 @@ use std::sync::Arc;
 use text::{Lang, Text};
 use theme::Palette;
 
-actions!(launcher, [Up, Down, Left, Right, Confirm, Back, TabPrev, TabNext, OpenManual]);
+actions!(launcher, [Up, Down, Left, Right, Confirm, Back, TabPrev, TabNext, OpenManual, Start]);
 
 const CONTEXT: &str = "Launcher";
 
@@ -44,6 +45,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("q", TabPrev, Some(CONTEXT)),
         KeyBinding::new("e", TabNext, Some(CONTEXT)),
         KeyBinding::new("f1", OpenManual, Some(CONTEXT)),
+        KeyBinding::new("f5", Start, Some(CONTEXT)),
+        KeyBinding::new("shift-enter", Start, Some(CONTEXT)),
     ]);
 }
 
@@ -59,6 +62,8 @@ pub enum Screen {
     Achievements,
     Steam,
     Art,
+    Mods,
+    ModsReadme,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,6 +76,7 @@ pub enum MenuItem {
     Manual,
     Restamp,
     Update,
+    Mods,
     Achievements,
     More,
     Quit,
@@ -87,6 +93,7 @@ impl MenuItem {
             MenuItem::Manual => t.manual,
             MenuItem::Restamp => t.restamp_menu,
             MenuItem::Update => t.update,
+            MenuItem::Mods => t.mods,
             MenuItem::Achievements => t.achievements,
             MenuItem::More => t.more,
             MenuItem::Quit => t.quit,
@@ -103,6 +110,7 @@ impl MenuItem {
             MenuItem::Manual => "menu-manual",
             MenuItem::Restamp => "menu-restamp",
             MenuItem::Update => "menu-update",
+            MenuItem::Mods => "menu-mods",
             MenuItem::Achievements => "menu-achievements",
             MenuItem::More => "menu-more",
             MenuItem::Quit => "menu-quit",
@@ -143,6 +151,7 @@ pub struct LauncherView {
     pub(crate) ra: account::RaState,
     pub(crate) steam: shortcut::SteamState,
     pub(crate) lart: art::ArtState,
+    pub(crate) mods: mods::ModsState,
 }
 
 impl LauncherView {
@@ -178,6 +187,7 @@ impl LauncherView {
             upd: Default::default(),
             manual: manual::ManualState::new(scale),
             lart: art::ArtState::new(scale, original),
+            mods: Default::default(),
         };
         // closing in the middle of an update would leave a half-written game folder
         let this = cx.weak_entity();
@@ -202,6 +212,7 @@ impl LauncherView {
             Screen::Manual => Some(MenuItem::Manual),
             Screen::Achievements => Some(MenuItem::Achievements),
             Screen::Art => Some(MenuItem::LauncherArt),
+            Screen::Mods | Screen::ModsReadme => Some(MenuItem::Mods),
         }
     }
 
@@ -217,6 +228,19 @@ impl LauncherView {
     }
 
     pub fn nav(&mut self, input: Nav, cx: &mut Context<Self>) {
+        if input == Nav::Start {
+            // the old launchers' START: Play on the title, Next in the setup, else Confirm
+            let free = self.flow.modal.is_none() && !self.flow.launching;
+            if free && self.screen == Screen::Title {
+                self.activate(self.menu[0], cx);
+            } else if free && self.screen == Screen::Setup && self.acts().contains(&flow::Act::Next) {
+                self.act(flow::Act::Next, cx);
+            } else {
+                return self.nav(Nav::Confirm, cx);
+            }
+            cx.notify();
+            return;
+        }
         if input == Nav::Manual {
             // not while the save states are restamped: that window does not let go until done
             let free = self.flow.modal.is_none() && !self.flow.launching && !self.capturing() && !self.upd.restamping();
@@ -229,7 +253,15 @@ impl LauncherView {
             match self.screen {
                 Screen::Title => self.title_nav(input, cx),
                 Screen::Settings | Screen::Controls => self.settings_nav(input, cx),
-                Screen::Setup | Screen::More | Screen::Restamp | Screen::Manual | Screen::Achievements | Screen::Steam | Screen::Art => self.flow_nav(input, cx),
+                Screen::Setup
+                | Screen::More
+                | Screen::Restamp
+                | Screen::Manual
+                | Screen::Achievements
+                | Screen::Steam
+                | Screen::Art
+                | Screen::Mods
+                | Screen::ModsReadme => self.flow_nav(input, cx),
             }
         }
         cx.notify();
@@ -295,6 +327,7 @@ impl LauncherView {
             MenuItem::Manual => self.open_manual(cx),
             MenuItem::Achievements => self.open_achievements(cx),
             MenuItem::LauncherArt => self.open_art(),
+            MenuItem::Mods => self.open_mods(cx),
             MenuItem::Quit => cx.quit(),
         }
     }
@@ -330,6 +363,8 @@ impl Render for LauncherView {
             Screen::Achievements => Some(self.render_achievements(palette, scale, cx)),
             Screen::Steam => Some(self.render_steam(palette, scale, cx)),
             Screen::Art => Some(self.render_art(palette, scale, cx)),
+            Screen::Mods => Some(self.render_mods(palette, scale, cx)),
+            Screen::ModsReadme => Some(self.render_readme(palette, scale, cx)),
         };
         let state = self.render_state(palette);
         let toast = self.render_toast(palette);
@@ -375,6 +410,7 @@ impl Render for LauncherView {
             .on_action(cx.listener(on::<TabPrev>(Nav::TabPrev)))
             .on_action(cx.listener(on::<TabNext>(Nav::TabNext)))
             .on_action(cx.listener(on::<OpenManual>(Nav::Manual)))
+            .on_action(cx.listener(on::<Start>(Nav::Start)))
             .size_full()
             .relative()
             .overflow_hidden()

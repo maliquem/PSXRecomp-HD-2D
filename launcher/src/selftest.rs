@@ -12,6 +12,9 @@
 //!   login USER        signs in with PSX_LAUNCHER_TEST_PASS (BOF4_TEST_PASS); the token is never printed
 //!   ra                DIR: a player folder signed in already; the list and the unlocks
 //!   steam [ROOT]      Steam's account and the shortcut; art counts with PSX_LAUNCHER_TEST_SGDB_KEY
+//!   texpack FOLDER    the Mods window's texture pack check (texture_pack_install.cpp)
+//!   hacks [build]     DIR: a copy of a game folder; the disc patches found, and with
+//!                     `build` the patched disc made by its bof4_hackdisc.exe and checked
 
 use crate::game::GameConfig;
 use crate::options::{self, Loaded, Options};
@@ -64,9 +67,55 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
         "login" => selftest_login(game, arg.unwrap_or_default()),
         "ra" => selftest_ra(game, dir),
         "steam" => selftest_steam(game, arg),
+        "texpack" => selftest_texpack(game, arg),
+        "hacks" => selftest_hacks(game, arg == Some("build"), dir),
         _ => {
             println!("unknown selftest {what}");
             2
+        }
+    }
+}
+
+fn selftest_texpack(game: &GameConfig, arg: Option<&str>) -> i32 {
+    use crate::mods::Check;
+    let Some(dir) = arg else {
+        println!("usage: --selftest texpack FOLDER");
+        return 2;
+    };
+    let id = game.disc.first().map_or("", |d| d.serial.as_str());
+    match crate::mods::check_pack(Path::new(dir), id) {
+        Check::Ok { root, images } => println!("status=ok images={images} root={}", root.display()),
+        Check::Empty { root } => println!("status=empty root={}", root.display()),
+        Check::Bad(why) => {
+            println!("status=bad why={why}");
+            return 1;
+        }
+    }
+    0
+}
+
+fn selftest_hacks(game: &GameConfig, build: bool, dir: &Path) -> i32 {
+    use crate::hacks;
+    let p = crate::player::Player::open(game, dir, true);
+    let files = hacks::find(&p.ini, dir);
+    for h in hacks::ALL {
+        println!("{} found={} on={}", h.key(), files.found(h) as i32, hacks::is_on(&p.ini, h) as i32);
+    }
+    println!("jp={}", show(files.jp_cue.clone()));
+    if !build {
+        return 0;
+    }
+    let c = hacks::Choice::of(&p.ini, &files);
+    match hacks::build(dir, &p.discs[0].cue, &files, &c, &hacks::Progress::default()) {
+        Ok(cue) => {
+            let serials: Vec<String> = game.disc.iter().map(|d| d.serial.clone()).collect();
+            let d = disc::check_disc(&cue, &serials);
+            println!("built={} {}", cue.display(), d.line());
+            (d.status != disc::Status::Ok) as i32
+        }
+        Err(e) => {
+            println!("build failed: {e:?}");
+            1
         }
     }
 }

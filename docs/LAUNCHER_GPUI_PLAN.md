@@ -507,6 +507,25 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    `launcher_custom\background` e `logo` vêm antes da arte do jogo.
    `--steam-root` faz as vezes da Steam; `--selftest steam [ROOT]` (arte com
    `PSX_LAUNCHER_TEST_SGDB_KEY`); `--state 24` a `29`.
+   *Mods feito (2026-12-02):* item Mods no menu (antes de Conquistas) quando o
+   jogo tem patches de disco (`[features] hacks`, BoF4) ou o pacote
+   `mods/bundled/psx.enhancement.hd-textures` (BoF4 e FM2), com uma aba para
+   cada. Patches (`hacks.rs`, `ui/mods.rs`): os quatro do BoF4 com autor,
+   site, créditos e se mantêm as conquistas; os dados ficam em `hacks.rs` e
+   `ui/text.rs`, não em `[[hack]]` do toml. Pasta padrão `mods\Hacks` (o
+   pacote e o README do BoF4 já usam esse nome; o jogador não vê a palavra
+   fora do caminho). Disco japonês achado sozinho ou escolhido; aviso do
+   Uncensored; leia-me com os passos; Jogar monta a cópia
+   `hacks\Breath of Fire IV (hacks).cue` com `bof4_hackdisc.exe` (barra,
+   cancelar) e a apaga quando nenhum patch fica ligado. Conquistas mostra o
+   aviso quando os patches mudam o disco. Texturas HD (`mods.rs`): liga,
+   substituições, extrair, pasta padrão ou escolhida, conferida pelo
+   `texture_pack_install.cpp` do framework (ligado ao exe com libwebp pelo
+   `build.rs`, fixado em `third_party/deps.manifest`), gravadas no
+   `mods/state.toml` que o jogo lê. Passo Mods no setup do BoF4. START do
+   controle, F5 e Shift+Enter: Jogar no título, Próximo no setup.
+   Selftests `texpack PASTA` e `hacks [build]` (cópia real feita e conferida:
+   SLUS-01324, 2 faixas); `--state 30` a `35`.
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem

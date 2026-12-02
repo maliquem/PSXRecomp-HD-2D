@@ -77,6 +77,27 @@ pub enum Act {
     ArtFile(usize),
     ArtReset,
     ArtApply,
+    /// A disc patch's row (hacks::ALL).
+    Hack(usize),
+    JpDisc,
+    ModsReadme,
+    ModsPage,
+    ModsFolder,
+    ReadmeFolder,
+    ReadmeHack(usize),
+    ReadmeAgain,
+    ReadmeBack,
+    /// The setup's Mods step: a patch's page.
+    SetupHack(usize),
+    ModsChoose,
+    UncCancel,
+    UncGo,
+    BuildStop,
+    HdOn,
+    HdReplacements,
+    HdDump,
+    HdOpen,
+    HdChange,
 }
 
 impl Act {
@@ -87,6 +108,9 @@ impl Act {
             Act::SteamArt(k) => ("steam-art", k).into(),
             Act::ArtRow(k) => ("art-row", k).into(),
             Act::ArtFile(k) => ("art-file", k).into(),
+            Act::Hack(k) => ("hack", k).into(),
+            Act::ReadmeHack(k) => ("readme-hack", k).into(),
+            Act::SetupHack(k) => ("setup-hack", k).into(),
             other => format!("{other:?}").into(),
         }
     }
@@ -96,6 +120,7 @@ impl Act {
 pub enum Step {
     Disc,
     Language,
+    Mods,
     Achievements,
     Steam,
     Install,
@@ -147,6 +172,10 @@ pub enum Modal {
     Update,
     /// Signing in to RetroAchievements (account.rs).
     Login,
+    /// Before Uncensored goes on for good (mods.rs).
+    Uncensored,
+    /// The disc with the patches being made (mods.rs).
+    Building,
 }
 
 struct Running {
@@ -209,6 +238,9 @@ impl LauncherView {
         if self.game.game_language.is_some() {
             steps.push(Step::Language);
         }
+        if self.has_patches() {
+            steps.push(Step::Mods);
+        }
         if self.ra_game().is_some() {
             steps.push(Step::Achievements);
         }
@@ -237,6 +269,8 @@ impl LauncherView {
                 Modal::KeyClash { .. } => vec![Act::ClashCancel, Act::ClashBoth, Act::ClashSwap],
                 Modal::Update => self.update_acts(),
                 Modal::Login => self.login_acts(),
+                Modal::Uncensored => vec![Act::UncCancel, Act::UncGo],
+                Modal::Building => vec![Act::BuildStop],
             };
         }
         if self.flow.launching {
@@ -246,6 +280,8 @@ impl LauncherView {
             Screen::More => [Act::SteamOpen, Act::Uninstall].into_iter().filter(|&a| a != Act::Uninstall || self.can_uninstall()).collect(),
             Screen::Steam => self.steam_acts(false),
             Screen::Art => self.art_acts(),
+            Screen::Mods => self.mods_acts(),
+            Screen::ModsReadme => self.readme_acts(),
             Screen::Setup => match self.step() {
                 Step::Disc => {
                     let mut acts: Vec<Act> = (0..self.flow.player.discs.len()).map(Act::Disc).collect();
@@ -263,6 +299,7 @@ impl LauncherView {
                 Step::Achievements if self.ra.signed_in() => vec![Act::Back, Act::Next],
                 Step::Achievements => vec![Act::Field(Field::RaUser), Act::Field(Field::RaPass), Act::LoginGo, Act::Back, Act::Next],
                 Step::Steam => self.steam_acts(true),
+                Step::Mods => self.setup_mods_acts(),
                 Step::Install => match self.flow.install.phase {
                     Phase::Ready => vec![Act::Back, Act::Install],
                     Phase::Run => vec![Act::Details, Act::CancelInstall],
@@ -313,6 +350,16 @@ impl LauncherView {
                     self.art_change(k, if input == Nav::Left { -1 } else { 1 }, cx);
                 }
             }
+            Nav::Left | Nav::Right if matches!(focused, Some(Act::Hack(_) | Act::HdOn | Act::HdReplacements | Act::HdDump)) => {
+                // a patch whose files are not there opens its page on Confirm only
+                let missing = matches!(focused, Some(Act::Hack(i)) if !self.mods_found(i));
+                if !missing {
+                    self.mods_change(focused.unwrap(), cx);
+                }
+            }
+            Nav::TabPrev | Nav::TabNext if windowed && self.screen == Screen::Mods => {
+                self.mods_tab_step(if input == Nav::TabPrev { -1 } else { 1 });
+            }
             Nav::Left | Nav::Right if matches!(focused, Some(Act::SteamArt(_) | Act::SteamStarts)) => {
                 self.steam_change(focused.unwrap(), if input == Nav::Left { -1 } else { 1 }, cx);
             }
@@ -329,6 +376,9 @@ impl LauncherView {
         if self.screen == Screen::Achievements && windowed {
             self.ra_follow();
         }
+        if matches!(self.screen, Screen::Mods | Screen::ModsReadme | Screen::Setup) && windowed {
+            self.mods_follow();
+        }
     }
 
     fn flow_back(&mut self, cx: &mut Context<Self>) {
@@ -338,6 +388,8 @@ impl LauncherView {
                 Some(Modal::KeyClash { .. }) => Act::ClashCancel,
                 Some(Modal::Update) => Act::UpdateLater,
                 Some(Modal::Login) => Act::LoginCancel,
+                Some(Modal::Uncensored) => Act::UncCancel,
+                Some(Modal::Building) => Act::BuildStop,
                 _ => Act::UninstallCancel,
             };
             return self.act(cancel, cx);
@@ -355,6 +407,7 @@ impl LauncherView {
             (Screen::Setup, ..) => self.act(Act::Back, cx),
             (Screen::Restamp, ..) => self.restamp_leave(),
             (Screen::Steam, ..) => self.open_more(cx),
+            (Screen::Mods | Screen::ModsReadme, ..) => self.mods_back(),
             _ => self.screen = Screen::Title,
         }
     }
@@ -424,12 +477,34 @@ impl LauncherView {
             }
             Act::SteamOpen | Act::SteamArt(_) | Act::SteamStarts | Act::SteamAdd => self.steam_act(act, cx),
             Act::ArtRow(_) | Act::ArtFile(_) | Act::ArtReset | Act::ArtApply => self.art_act(act, cx),
+            Act::Hack(_)
+            | Act::JpDisc
+            | Act::ModsReadme
+            | Act::ModsPage
+            | Act::ModsFolder
+            | Act::ReadmeFolder
+            | Act::ReadmeHack(_)
+            | Act::ReadmeAgain
+            | Act::ReadmeBack
+            | Act::SetupHack(_)
+            | Act::ModsChoose
+            | Act::UncCancel
+            | Act::UncGo
+            | Act::BuildStop
+            | Act::HdOn
+            | Act::HdReplacements
+            | Act::HdDump
+            | Act::HdOpen
+            | Act::HdChange => self.mods_act(act, cx),
         }
     }
 
     fn go_step(&mut self, step: usize) {
         self.flow.step = step;
         self.flow.act_focus = 0;
+        if self.step() == Step::Mods {
+            self.setup_mods_enter();
+        }
     }
 
     /// Opens the Setup window at `step` (an index of `steps()`).
@@ -676,9 +751,18 @@ impl LauncherView {
         if self.flow.player.dry_run {
             return self.show_toast(fill(t.test_start, &[("name", &self.game.game.name)]), cx);
         }
+        // with disc patches on the game gets the copy made with them (made first when needed)
+        if !self.mods_ready_to_play(cx) {
+            return;
+        }
+        let patched = self.has_patches() && self.mods_choice().any();
         let language = self.game_language();
         let p = &mut self.flow.player;
-        let _ = files::disc_path_save(&p.udir, &p.discs[0].cue);
+        if patched {
+            let _ = files::disc_path_set_mounted(&p.udir, &crate::hacks::hacked_cue(&p.game_dir));
+        } else {
+            let _ = files::disc_path_save(&p.udir, &p.discs[0].cue);
+        }
         p.save(&self.game);
         // this launcher is the game's only one: the framework's stays off
         let _ = files::framework_launcher_off(&p.udir);
@@ -804,6 +888,9 @@ impl LauncherView {
         if self.offers_update() {
             menu.push(MenuItem::Update);
         }
+        if self.has_patches() || self.has_textures() {
+            menu.push(MenuItem::Mods);
+        }
         if self.ra_game().is_some() {
             menu.push(MenuItem::Achievements);
         }
@@ -925,6 +1012,7 @@ impl LauncherView {
             20..=23 => self.show_achievements_state(n, cx),
             24..=27 => self.show_steam_state(n),
             28..=29 => self.show_art_state(n),
+            30..=35 => self.show_mods_state(n, cx),
             _ => {}
         }
     }

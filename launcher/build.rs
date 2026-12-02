@@ -70,6 +70,7 @@ fn main() {
     std::fs::write(out.join("embedded.rs"), embedded).unwrap();
 
     compile_framework_c();
+    compile_texture_validator();
     compile_game_options(&adapter, &option_sources);
     compile_game_controls(&controls, &control_sources);
 }
@@ -121,6 +122,93 @@ fn compile_game_controls(adapter: &Path, sources: &[PathBuf]) {
         }
     }
     build.std("c11").warnings(true).compile("game_controls");
+}
+
+/// The framework's texture pack check (texture_pack_install.cpp) with the name
+/// parser and image decoders the runtime uses, so the launcher accepts and
+/// refuses exactly what the game loads.
+fn compile_texture_validator() {
+    let framework = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let webp = libwebp_source(&framework);
+    let mut c = cc::Build::new();
+    for dir in ["src/dec", "src/dsp", "src/utils"] {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(webp.join(dir))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "c") && !p.file_name().unwrap().to_string_lossy().contains("_enc"))
+            .collect();
+        files.sort();
+        c.files(files);
+    }
+    // stb_image as the runtime builds it (texture_image_decode.cpp only declares it)
+    let stb = Path::new(env!("CARGO_MANIFEST_DIR")).join("c").join("stb_image_impl.c");
+    println!("cargo:rerun-if-changed={}", stb.display());
+    c.file(stb).include(&webp).include(webp.join("src")).warnings(false).compile("webpdecoder");
+
+    let sources = ["runtime/src/texture_pack_install.cpp", "runtime/src/duckstation_texture_pack.cpp", "runtime/src/texture_image_decode.cpp"];
+    for s in sources {
+        println!("cargo:rerun-if-changed={}", framework.join(s).display());
+    }
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .files(sources.iter().map(|s| framework.join(s)))
+        .include(framework.join("runtime/include"))
+        .include(framework.join("runtime/src"))
+        .include(framework.join("recompiler/lib/toml11"))
+        .include(webp.join("src"))
+        .define("NOMINMAX", None)
+        .flag_if_supported("/utf-8")
+        .flag_if_supported("/EHsc")
+        .warnings(false)
+        .compile("texture_pack_check");
+}
+
+/// libwebp's sources, resolved as cmake/psx_dependency_archive.cmake does:
+/// PSX_LIBWEBP_SOURCE_DIR, else the pinned archive (third_party/ or downloaded
+/// into OUT_DIR), checked against the SHA256 in third_party/deps.manifest.
+fn libwebp_source(framework: &Path) -> PathBuf {
+    println!("cargo:rerun-if-env-changed=PSX_LIBWEBP_SOURCE_DIR");
+    if let Ok(dir) = std::env::var("PSX_LIBWEBP_SOURCE_DIR") {
+        return PathBuf::from(dir);
+    }
+    let manifest = framework.join("third_party/deps.manifest");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let row: Vec<&str> = text
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .find(|f| f.len() == 4 && f[0] == "psx_libwebp")
+        .expect("no psx_libwebp row in third_party/deps.manifest");
+    let (file, sha, url) = (row[1], row[2], row[3]);
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("libwebp");
+    let done = out.join(sha);
+    if done.is_file() {
+        return PathBuf::from(std::fs::read_to_string(&done).unwrap());
+    }
+    std::fs::create_dir_all(&out).unwrap();
+    let vendored = framework.join("third_party").join(file);
+    let archive = if vendored.is_file() { vendored } else { out.join(file) };
+    let windows = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32");
+    if !archive.is_file() {
+        let ok = std::process::Command::new(windows.join("curl.exe")).args(["-fsSL", "-o"]).arg(&archive).arg(url).status().is_ok_and(|s| s.success());
+        assert!(ok, "could not download {url}; set PSX_LIBWEBP_SOURCE_DIR or put {file} in third_party/");
+    }
+    use sha2::Digest;
+    let got = format!("{:x}", sha2::Sha256::digest(std::fs::read(&archive).unwrap()));
+    if got != sha {
+        let _ = std::fs::remove_file(out.join(file));
+        panic!("{} has SHA256 {got}, the pin is {sha}", archive.display());
+    }
+    let src = out.join("src");
+    let _ = std::fs::remove_dir_all(&src);
+    std::fs::create_dir_all(&src).unwrap();
+    let ok = std::process::Command::new(windows.join("tar.exe")).arg("-xzf").arg(&archive).arg("-C").arg(&src).status().is_ok_and(|s| s.success());
+    assert!(ok, "could not unpack {}", archive.display());
+    // the archive holds one folder, libwebp-<commit>
+    let top = std::fs::read_dir(&src).unwrap().next().unwrap().unwrap().path();
+    std::fs::write(&done, top.to_string_lossy().as_bytes()).unwrap();
+    top
 }
 
 fn compile_framework_c() {

@@ -607,7 +607,12 @@ impl LauncherView {
                 }
             }
         };
-        let content = self.window_content(p, scale, "RetroAchievements".into(), side, body.size_full(), buttons);
+        let body = match self.mods_ach_note() {
+            // disc patches that make a disc RetroAchievements does not know
+            Some(note) => div().size_full().flex().flex_col().child(div().mb(px(12.)).text_color(p.warning).child(note)).child(body.flex_1().min_h_0()),
+            None => body.size_full(),
+        };
+        let content = self.window_content(p, scale, "RetroAchievements".into(), side, body, buttons);
         window_frame(p, "achievements-window", content)
     }
 

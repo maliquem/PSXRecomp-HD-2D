@@ -18,9 +18,12 @@
 //!                                 list, 22 the sign-in dialog, 23 the setup's Achievements step,
 //!                                 24 Steam with made-up art, 25 Steam without a key,
 //!                                 26 Steam at work, 27 the setup's Steam step,
-//!                                 28 Launcher art, 29 with made-up SteamGridDB art picked
+//!                                 28 Launcher art, 29 with made-up SteamGridDB art picked,
+//!                                 30 Mods (patches), 31 Mods (a made-up texture pack),
+//!                                 32 the Uncensored question, 33 the patched disc being made,
+//!                                 34 the patches' read-me, 35 the setup's Mods step
 //!   --updated                     what the update opens the launcher again with
-//!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual
+//!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual start
 //!   --dry-run                     never write the player's files; --shot and --state
 //!                                 imply it unless --allow-writes (a copy of the folder)
 //!   --lang en|pt                  interface language instead of the system's
@@ -34,7 +37,9 @@ mod disc;
 mod ffi;
 mod files;
 mod game;
+mod hacks;
 mod kit;
+mod mods;
 mod options;
 mod pad;
 mod platform;
@@ -83,6 +88,7 @@ fn parse_nav(name: &str) -> Result<Nav> {
         "tabprev" => Nav::TabPrev,
         "tabnext" => Nav::TabNext,
         "manual" => Nav::Manual,
+        "start" => Nav::Start,
         _ => bail!("unknown key {name:?}"),
     })
 }
@@ -105,8 +111,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 29 {
-                    bail!("--state {}: use 0 to 29", args.state);
+                if args.state > 35 {
+                    bail!("--state {}: use 0 to 35", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,

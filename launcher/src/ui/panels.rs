@@ -199,6 +199,7 @@ impl LauncherView {
             Step::Language => t.step_language,
             Step::Achievements => t.achievements,
             Step::Steam => "Steam",
+            Step::Mods => t.mods,
             Step::Install => t.install,
         };
         let bar = div().flex().gap(px(8.)).mb(px(26.)).children(steps.iter().enumerate().map(|(i, &s)| {
@@ -295,6 +296,11 @@ impl LauncherView {
                 let body = div().child(bar).child(self.h2(p, scale, "RetroAchievements")).child(self.achievements_step(p, cx));
                 let next = if self.ra.signed_in() { t.continue_ } else { t.skip };
                 (body, vec![self.button(p, Act::Back, back_label, Kind::Normal, cx), self.button(p, Act::Next, next, Kind::Primary, cx)])
+            }
+            Step::Mods => {
+                let body = div().size_full().flex().flex_col().child(bar).child(self.h2(p, scale, t.mods)).child(self.setup_mods_body(p, scale, cx));
+                let buttons = vec![self.button(p, Act::Back, back_label, Kind::Normal, cx), self.button(p, Act::Next, t.continue_, Kind::Primary, cx)];
+                (body, buttons)
             }
             Step::Steam => {
                 let body = div()
@@ -400,6 +406,16 @@ impl LauncherView {
             Modal::Update => self.update_dialog(p, cx),
             Modal::Message { title, text } => ((*title).into(), text.clone(), None, vec![self.button(p, Act::MessageOk, t.ok, Kind::Primary, cx)]),
             Modal::Login => (t.login_title.into(), t.login_lead.into(), Some(self.login_body(p, cx)), self.login_buttons(p, cx)),
+            Modal::Uncensored => (
+                t.unc_title.into(),
+                self.uncensored_text(),
+                None,
+                vec![self.button(p, Act::UncCancel, t.cancel, Kind::Normal, cx), self.button(p, Act::UncGo, t.unc_go, Kind::Primary, cx)],
+            ),
+            Modal::Building => {
+                let (text, extra) = self.building_body(p);
+                (t.build_title.into(), text, extra, vec![self.button(p, Act::BuildStop, t.build_stop, Kind::Normal, cx)])
+            }
             &Modal::KeyClash { tab, other, sc, mods, takes, .. } => {
                 let row = self.settings_control_label(tab, other);
                 let text = fill(t.key_clash_text, &[("key", &self.key_text(sc, mods)), ("row", &row)]);

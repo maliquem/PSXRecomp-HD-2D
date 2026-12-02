@@ -910,7 +910,7 @@ impl LauncherView {
                 self.set_tab((self.tab_index() + step) % n);
             }
             Nav::Back => self.screen = Screen::Title,
-            Nav::Manual => {}
+            Nav::Manual | Nav::Start => {}
         }
     }
 
