@@ -1,6 +1,6 @@
 # Plano: launcher único em Rust + GPUI
 
-Status (2026-12-02): etapas 1 a 7 feitas em ramos. Próximo passo: o OK dela para juntar este ramo no comum e os ramos `feature/launcher-gpui` do BoF4, WA2 e FM2 nos masters, subindo o submódulo `psxrecomp` de cada jogo.
+Status (2026-12-02): etapas 1 a 7 feitas; junção no comum e nos masters dos jogos aprovada por ela (2026-12-02). Próximo passo: FM2 aceita os dois discos (decisão dela, 2026-12-02): o English Extended direto, ou o japonês limpo v1.1 + `FM2_ENG_EXT.xdelta`, que o launcher aplica numa imagem traduzida (o original nunca muda); sem passo Idioma. Hashes em `FrontMission2Recomp/docs/DISCO.md`.
 
 Uma base de código só, com o mesmo comportamento e as mesmas telas, de onde
 cada jogo monta e entrega o seu próprio exe de launcher, com nome, ícone,
@@ -148,7 +148,7 @@ python = "kit/python/python.exe"
 [game_language]                   # idioma do texto DENTRO do jogo (não o da interface)
 values = [ { id = "en", label = "English" }, { id = "pt-BR", label = "Português (Brasil)" } ]
 env = "<variável que o jogo lê>"  # BoF4: a definir junto com a tradução pt-BR; escolha em [game] language
-# WA2/FM2: values = en e ja (texto do disco como é); WA2: env = "WA2_TEXT", ja com env = "0", como hoje
+# WA2: values = en e ja, env = "WA2_TEXT", ja com env = "0". FM2: sem [game_language] (o jogo é recompilado do disco traduzido)
 
 [update]
 repo = "maliquem/Wyrmbreath-IV"
@@ -244,7 +244,7 @@ kofi = "https://ko-fi.com/maliquem"
   framework). Tecla já usada por outra ação abre a pergunta antes de trocar.
 - Setup inicial (pedido dela, 2026-11-26): os passos do original, mais o idioma
   do jogo. BoF4: Disco, Idioma, Hacks, Conquistas, Backup, Steam, Instalar.
-  WA2 e FM2: Disco(s), Idioma, Conquistas, Backup, Steam, Instalar. O disco
+  WA2: Discos, Idioma, Conquistas, Backup, Steam, Instalar. FM2: o mesmo sem Idioma. O disco
   mostra os estados do `disc.cpp` (nenhum, imagem completa com faixas e série,
   erro com o motivo) e Continuar só acende com o disco certo. Instalar tem
   pronto, montando (com detalhes), parou (abrir o log, tentar de novo) e pronto
