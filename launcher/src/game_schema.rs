@@ -64,6 +64,27 @@ pub struct Localized {
 pub struct DiscSection {
     pub serial: String,
     pub label: Localized,
+    /// The disc may also be another release the patch turns into this one.
+    pub patch: Option<DiscPatch>,
+}
+
+/// A release of the disc the game is not made from, and the patch (the
+/// player's own file, never shipped) that makes the game's image from it.
+/// Sizes and MD5s are of the single .bin; the image is written to <game>\disc.
+#[derive(serde::Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DiscPatch {
+    /// What the patch is, as the step names it ("the English Extended translation").
+    pub label: Localized,
+    pub source_size: u64,
+    pub source_md5: String,
+    /// The patch's file name as its makers give it.
+    pub file: String,
+    pub md5: String,
+    /// The image's name, without .bin/.cue.
+    pub image: String,
+    pub image_size: u64,
+    pub image_md5: String,
 }
 
 #[derive(serde::Deserialize, Clone, Debug)]
@@ -327,6 +348,32 @@ pub fn validate(cfg: &GameConfig) -> Vec<String> {
     }
     if cfg.disc.is_empty() {
         errors.push("at least one [[disc]] is required".into());
+    }
+    for (n, d) in cfg.disc.iter().enumerate() {
+        let Some(p) = &d.patch else { continue };
+        let at = format!("disc {} patch", n + 1);
+        if d.serial.is_empty() {
+            errors.push(format!("{at}: the disc needs its serial"));
+        }
+        for (field, md5) in [("source_md5", &p.source_md5), ("md5", &p.md5), ("image_md5", &p.image_md5)] {
+            if md5.len() != 32 || !md5.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+                errors.push(format!("{at}.{field} = \"{md5}\" is not 32 lowercase hex digits"));
+            }
+        }
+        for (field, size) in [("source_size", p.source_size), ("image_size", p.image_size)] {
+            if size == 0 || size % 2352 != 0 {
+                errors.push(format!("{at}.{field} = {size} is not a whole number of 2352-byte sectors"));
+            }
+        }
+        // the step tells the two releases apart by size before it reads them
+        if p.source_size == p.image_size {
+            errors.push(format!("{at}: source_size and image_size are the same"));
+        }
+        for (field, name) in [("file", &p.file), ("image", &p.image)] {
+            if name.trim().is_empty() || name.contains(['/', '\\', ':']) {
+                errors.push(format!("{at}.{field} = \"{name}\" must be a plain file name"));
+            }
+        }
     }
     if let Some(lang) = &cfg.game_language {
         if lang.values.is_empty() {

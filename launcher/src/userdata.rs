@@ -432,6 +432,14 @@ pub fn remove_installed(game: &GameConfig, game_dir: &Path, keep: &Path) -> usiz
     for made in ["build", "cache", "update"] {
         remove_folder(&game_dir.join(made));
     }
+    // the images made from a [[disc]] patch; the folder only when nothing else is in it
+    let images = crate::discpatch::image_dir(game_dir);
+    for p in game.disc.iter().filter_map(|d| d.patch.as_ref()) {
+        for ext in ["bin", "cue", "bin.part"] {
+            let _ = fs::remove_file(images.join(format!("{}.{ext}", p.image)));
+        }
+    }
+    let _ = fs::remove_dir(&images);
     let files = list(game_dir, false).into_iter().filter(|f| lower(&game_dir.join(f)) != me).count();
     files + list(game_dir, true).len()
 }

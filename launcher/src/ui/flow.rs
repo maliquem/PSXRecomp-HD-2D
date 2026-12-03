@@ -23,6 +23,9 @@ const POLL: Duration = Duration::from_millis(250);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
     Disc(usize),
+    /// The patch for a disc in the release its [[disc]] patch turns into the game's.
+    Patch(usize),
+    MountStop,
     GameLang,
     LauncherLang,
     Back,
@@ -117,6 +120,7 @@ impl Act {
     pub fn id(self) -> ElementId {
         match self {
             Act::Disc(slot) => ("disc", slot).into(),
+            Act::Patch(slot) => ("patch", slot).into(),
             Act::RaItem(i) => ("ra-item", i).into(),
             Act::SteamArt(k) => ("steam-art", k).into(),
             Act::ArtRow(k) => ("art-row", k).into(),
@@ -192,6 +196,8 @@ pub enum Modal {
     Uncensored,
     /// The disc with the patches being made (mods.rs).
     Building,
+    /// The game's image being made from the other release (discpatch.rs).
+    Mounting,
     /// Before a copy of the saves is restored (saves.rs).
     Restore,
 }
@@ -293,6 +299,7 @@ impl LauncherView {
                 Modal::Login => self.login_acts(),
                 Modal::Uncensored => vec![Act::UncCancel, Act::UncGo],
                 Modal::Building => vec![Act::BuildStop],
+                Modal::Mounting => vec![Act::MountStop],
                 Modal::Restore => vec![Act::RestoreCancel, Act::RestoreGo],
             };
         }
@@ -309,7 +316,13 @@ impl LauncherView {
             Screen::SavesRestore => self.restore_acts(),
             Screen::Setup => match self.step() {
                 Step::Disc => {
-                    let mut acts: Vec<Act> = (0..self.flow.player.discs.len()).map(Act::Disc).collect();
+                    let mut acts = Vec::new();
+                    for (slot, d) in self.flow.player.discs.iter().enumerate() {
+                        acts.push(Act::Disc(slot));
+                        if d.check.status == Status::NeedsPatch {
+                            acts.push(Act::Patch(slot));
+                        }
+                    }
                     acts.push(Act::Back);
                     if self.flow.player.disc_ok() {
                         acts.push(Act::Next);
@@ -433,6 +446,7 @@ impl LauncherView {
                 Some(Modal::Login) => Act::LoginCancel,
                 Some(Modal::Uncensored) => Act::UncCancel,
                 Some(Modal::Building) => Act::BuildStop,
+                Some(Modal::Mounting) => Act::MountStop,
                 Some(Modal::Restore) => Act::RestoreCancel,
                 _ => Act::UninstallCancel,
             };
@@ -461,6 +475,8 @@ impl LauncherView {
         self.focus_act(act);
         match act {
             Act::Disc(slot) => self.pick_disc(slot, cx),
+            Act::Patch(slot) => self.pick_patch(slot, cx),
+            Act::MountStop => self.mount_stop(),
             Act::GameLang | Act::LauncherLang => self.change_lang(act, 1),
             Act::Back => {
                 if self.flow.step == 0 {
@@ -670,16 +686,7 @@ impl LauncherView {
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some(cue)) = rx.await {
-                let _ = this.update(cx, |view, cx| {
-                    view.flow.player.set_disc(&view.game, slot, &cue);
-                    if view.flow.player.discs[slot].check.status == Status::Ok {
-                        let toast = fill(view.text().disc_toast, &[("label", &view.disc_label(slot))]);
-                        view.show_toast(toast, cx);
-                        view.focus_act(Act::Next);
-                    }
-                    view.build_menu();
-                    cx.notify();
-                });
+                let _ = this.update(cx, |view, cx| view.disc_chosen(slot, cue, cx));
             }
         })
         .detach();
@@ -1075,6 +1082,7 @@ impl LauncherView {
             28..=29 => self.show_art_state(n),
             30..=35 => self.show_mods_state(n, cx),
             36..=40 => self.show_saves_state(n),
+            41..=48 => self.show_disc_state(n),
             _ => {}
         }
     }

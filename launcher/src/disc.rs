@@ -15,6 +15,10 @@ pub enum Status {
     BadImage = 2,
     WrongGame = 3,
     Ok = 4,
+    /// Its serial, in the release its [[disc]] patch turns into the game's.
+    NeedsPatch = 5,
+    /// Its serial, in a release the game does not take.
+    OtherRelease = 6,
 }
 
 #[derive(Clone, Debug)]
@@ -57,10 +61,11 @@ fn is_absolute(name: &str) -> bool {
 }
 
 pub fn parse_cue(cue: &Path) -> Result<Vec<CueTrack>, &'static str> {
-    let bytes = std::fs::read(cue).map_err(|_| "The .cue file could not be opened.")?;
-    if bytes.len() > 64 * 1024 {
+    // a .bin dropped on the disc field is not read whole to say so
+    if std::fs::metadata(cue).is_ok_and(|m| m.len() > 64 * 1024) {
         return Err("This is not a .cue file.");
     }
+    let bytes = std::fs::read(cue).map_err(|_| "The .cue file could not be opened.")?;
     let text = String::from_utf8_lossy(&bytes);
     let base = cue.parent().unwrap_or(Path::new(""));
     let mut tracks = Vec::new();

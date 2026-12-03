@@ -1258,6 +1258,12 @@ Frame interpolation for the sprite scene: captures one frame's sprite packets an
 - `activate` (L212) — Resets the capture state and registers a frame-interpolation render pass at the flip-pending point.
 - `install` (L219) — Registers this scene's activation, VBlank, savestate, function entry and instruction hooks under the plugin id.
 
+### runtime/include/replace_file.h
+
+Puts a written, closed temporary file in place of the real one in one step, so a crash or full disk mid-write leaves the old file whole.
+
+- `psx_replace_file` (L14) — Moves tmp over path (write-through), retrying up to ~200 ms while Windows holds path; 1 done, 0 not (path untouched).
+
 ### runtime/include/sbi_setup.h
 
 Validates the SBI setup files a disc needs by size and SHA-256 hash, for launcher input checks only.
@@ -10162,6 +10168,8 @@ Probes and decodes encoded texture images, using stb_image and WebP, within size
 - `texture_image_decode` (L75) — Decodes an encoded texture image into pixels within the decoded budget; returns false with an error message on failure.
 
 ### runtime/src/texture_pack_install.cpp
+
+Checks an HD texture pack folder for the launcher: the right game, one pack, safe names, and every image readable.
 
 - `normalized` (L18) — A game id with only its letters and digits, upper case, for comparing.
 - `target_matches` (L21) — Whether a pack folder is for this game: texture-pack.toml's game_ids, or the folder's name.

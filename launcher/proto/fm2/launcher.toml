@@ -10,8 +10,21 @@ description = "Vanguard Sortie II: Front Mission 2, recompiled for PC"
 player_files = ["fm2_graphics.txt", "fm2_controls.txt"]
 
 [[disc]]
-serial = ""
+serial = "SLPM-87331"
 label = { en = "Disc", pt = "Disco" }
+
+# The game is made from the English Extended image; the clean Japanese v1.1
+# disc is taken too, with the translators' patch the player gets apart
+# (FrontMission2Recomp/docs/DISCO.md).
+[disc.patch]
+label = { en = "English Extended translation", pt = "tradução English Extended" }
+source_size = 426215328
+source_md5 = "41acf140394bf0e0254294039607e260"
+file = "FM2_ENG_EXT.xdelta"
+md5 = "f8b23334e65e264c66b963ae51017a7d"
+image = "Front Mission 2 (English Extended)"
+image_size = 428148672
+image_md5 = "41c0da67fdfcfd8c4cc88c934d790bfb"
 
 [install]
 kit = "kit/kit_build.py"

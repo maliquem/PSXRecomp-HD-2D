@@ -23,7 +23,10 @@
 //!                                 32 the Uncensored question, 33 the patched disc being made,
 //!                                 34 the patches' read-me, 35 the setup's Mods step,
 //!                                 36 Saves & backup with made-up clouds, 37 the folders moving,
-//!                                 38 the copies, 39 the Restore question, 40 the setup's Backup step
+//!                                 38 the copies, 39 the Restore question, 40 the setup's Backup step,
+//!                                 41-48 a [[disc]] patch: the game's release, the other one asking
+//!                                 for its patch, a wrong patch, another release, the image being
+//!                                 made, made, failed, the disc being read
 //!   --updated                     what the update opens the launcher again with
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual start
 //!   --dry-run                     never write the player's files; --shot and --state
@@ -36,6 +39,7 @@
 
 mod controls;
 mod disc;
+mod discpatch;
 mod ffi;
 mod files;
 mod game;
@@ -54,6 +58,7 @@ mod states;
 mod ui;
 mod update;
 mod userdata;
+mod vcdiff;
 
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
@@ -113,8 +118,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 40 {
-                    bail!("--state {}: use 0 to 40", args.state);
+                if args.state > 48 {
+                    bail!("--state {}: use 0 to 48", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
@@ -143,8 +148,9 @@ fn selftest_requested() -> Option<i32> {
     let i = argv.iter().position(|a| a == "--selftest")?;
     let what = argv.get(i + 1)?;
     let arg = argv.get(i + 2).filter(|a| !a.starts_with('-')).map(String::as_str);
+    let arg2 = arg.and(argv.get(i + 3)).filter(|a| !a.starts_with('-')).map(String::as_str);
     let dir = argv.windows(2).filter(|w| w[0] == "--game-dir").last().map_or(".", |w| w[1].as_str());
-    Some(selftest::run(&game::config(), what, arg, std::path::Path::new(dir)))
+    Some(selftest::run(&game::config(), what, arg, arg2, std::path::Path::new(dir)))
 }
 
 fn main() {

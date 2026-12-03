@@ -35,4 +35,18 @@ mod tests {
         cfg.theme.border = "red".into();
         assert!(validate(&cfg).iter().any(|e| e.contains("theme.border = \"red\"")));
     }
+
+    #[test]
+    fn a_disc_patch_needs_hashes_sizes_and_plain_names() {
+        let mut cfg: GameConfig = toml::from_str(include_str!("../proto/fm2/launcher.toml")).unwrap();
+        let p = cfg.disc[0].patch.as_mut().expect("the FM2 prototype has a disc patch");
+        p.md5 = "F8B2".into();
+        p.image_size = p.source_size;
+        p.image = "disc\\FM2".into();
+        cfg.disc[0].serial.clear();
+        let errors = validate(&cfg).join("\n");
+        for want in ["disc 1 patch.md5", "are the same", "disc 1 patch.image", "needs its serial"] {
+            assert!(errors.contains(want), "{want}: {errors}");
+        }
+    }
 }

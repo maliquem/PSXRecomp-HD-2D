@@ -59,7 +59,7 @@ fn tone(check: &DiscCheck, p: &Palette) -> Hsla {
     match check.status {
         Status::Ok => p.success,
         Status::None => p.muted,
-        Status::WrongGame => p.warning,
+        Status::WrongGame | Status::NeedsPatch | Status::OtherRelease => p.warning,
         _ => p.danger,
     }
 }
@@ -68,7 +68,11 @@ impl LauncherView {
     /// The line under a disc: what the check found, in the player's words.
     pub(super) fn disc_line(&self, check: &DiscCheck, slot: usize) -> String {
         let t = self.text();
+        if let Some(line) = self.disc_patch_line(check, slot) {
+            return line;
+        }
         match check.status {
+            Status::NeedsPatch | Status::OtherRelease => fill(t.disc_other_release, &[("serial", &check.serial)]),
             Status::None => t.disc_waiting.into(),
             Status::Missing => t.disc_missing.into(),
             Status::BadImage => fill(t.disc_bad, &[("detail", &check.detail)]),
@@ -213,33 +217,23 @@ impl LauncherView {
         let (body, buttons) = match steps[here] {
             Step::Disc => {
                 let discs = self.flow.player.discs.iter().enumerate().map(|(slot, d)| {
-                    let path: SharedString = if d.cue.as_os_str().is_empty() { t.no_disc.into() } else { d.cue.display().to_string().into() };
-                    let empty = d.cue.as_os_str().is_empty();
-                    div()
-                        .mb(px(18.))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(14.))
-                                .child(div().w(px(90.)).child(self.disc_label(slot)))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h(px(44.))
-                                        .px(px(12.))
-                                        .flex()
-                                        .items_center()
-                                        .bg(p.field)
-                                        .border_1()
-                                        .border_color(p.border)
-                                        .text_color(if empty { p.muted } else { p.foreground })
-                                        .child(div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis_middle().child(path)),
-                                )
-                                .child(self.button(p, Act::Disc(slot), t.browse, Kind::Normal, cx)),
-                        )
-                        .child(div().mt(px(8.)).ml(px(104.)).text_color(tone(&d.check, p)).child(self.disc_line(&d.check, slot)))
+                    let path = Some(d.cue.display().to_string()).filter(|s| !s.is_empty());
+                    let row = self.file_row(p, Act::Disc(slot), self.disc_label(slot), path, t.no_disc, move |view, f, cx| view.disc_chosen(slot, f, cx), cx);
+                    let tone = if self.disc.checking == Some(slot) { p.muted } else { tone(&d.check, p) };
+                    let patch = (d.check.status == Status::NeedsPatch && self.disc.checking != Some(slot)).then(|| {
+                        let chosen = self.disc.patch.as_ref().filter(|c| c.0 == slot);
+                        let path = chosen.map(|c| c.1.display().to_string());
+                        let file = self.disc_patch(slot).map_or(String::new(), |p| p.file.clone());
+                        let (line, ink) = match chosen {
+                            Some((_, _, false)) => (fill(t.patch_wrong, &[("file", &file)]), p.danger),
+                            _ => (t.patch_lead.to_owned(), p.muted),
+                        };
+                        div()
+                            .mt(px(14.))
+                            .child(self.file_row(p, Act::Patch(slot), t.patch_label.into(), path, t.no_patch, move |view, f, cx| view.patch_chosen(slot, f, cx), cx))
+                            .child(div().mt(px(8.)).ml(px(104.)).text_color(ink).child(line))
+                    });
+                    div().mb(px(18.)).child(row).child(div().mt(px(8.)).ml(px(104.)).text_color(tone).child(self.disc_line(&d.check, slot))).children(patch)
                 });
                 let body = div()
                     .child(bar)
@@ -427,6 +421,10 @@ impl LauncherView {
             Modal::Building => {
                 let (text, extra) = self.building_body(p);
                 (t.build_title.into(), text, extra, vec![self.button(p, Act::BuildStop, t.build_stop, Kind::Normal, cx)])
+            }
+            Modal::Mounting => {
+                let (text, extra) = self.mounting_body(p);
+                (t.mount_title.into(), text, extra, vec![self.button(p, Act::MountStop, t.build_stop, Kind::Normal, cx)])
             }
             &Modal::KeyClash { tab, other, sc, mods, takes, .. } => {
                 let row = self.settings_control_label(tab, other);

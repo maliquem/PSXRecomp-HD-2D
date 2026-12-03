@@ -4,6 +4,7 @@
 
 mod account;
 mod art;
+mod discpatch;
 mod mods;
 pub mod flow;
 mod manual;
@@ -158,6 +159,7 @@ pub struct LauncherView {
     pub(crate) steam: shortcut::SteamState,
     pub(crate) lart: art::ArtState,
     pub(crate) mods: mods::ModsState,
+    pub(crate) disc: discpatch::DiscState,
     pub(crate) saves: saves::SavesState,
 }
 
@@ -195,6 +197,7 @@ impl LauncherView {
             manual: manual::ManualState::new(scale),
             lart: art::ArtState::new(scale, original),
             mods: Default::default(),
+            disc: Default::default(),
             saves: Default::default(),
         };
         // closing in the middle of an update would leave a half-written game folder

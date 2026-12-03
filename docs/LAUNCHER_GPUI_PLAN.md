@@ -1,6 +1,6 @@
 # Plano: launcher único em Rust + GPUI
 
-Status (2026-12-02): etapas 1 a 7 feitas; junção no comum e nos masters dos jogos aprovada por ela (2026-12-02). Próximo passo: FM2 aceita os dois discos (decisão dela, 2026-12-02): o English Extended direto, ou o japonês limpo v1.1 + `FM2_ENG_EXT.xdelta`, que o launcher aplica numa imagem traduzida (o original nunca muda); sem passo Idioma. Hashes em `FrontMission2Recomp/docs/DISCO.md`.
+Status (2026-12-02): etapas 1 a 8 feitas; 8 (FM2 aceita os dois discos) entregue em ramos, sem junção: comum `claude/fm2-dois-discos-1ef3f9`, FM2 `feature/fm2-dois-discos`. Próximo passo: ela testa a build do FM2 e decide a junção.
 
 Uma base de código só, com o mesmo comportamento e as mesmas telas, de onde
 cada jogo monta e entrega o seu próprio exe de launcher, com nome, ícone,
@@ -140,6 +140,8 @@ launcher_ini = "bof4_launcher.ini" # mesmo nome de hoje: o jogador não perde na
 serial = "SLUS-01324"
 label = { en = "Disc", pt = "Disco" }
 # WA2: dois [[disc]], SCPS-10089 e SCPS-10090, com rótulos Disco 1 / Disco 2
+# FM2: [disc.patch] = a outra versão (tamanho/MD5), o patch (nome/MD5) e a imagem que sai
+# (nome/tamanho/MD5); o passo Disco monta a imagem em <jogo>\disc (game_schema.rs, DiscPatch)
 
 [install]
 kit = "kit/kit_build.py"
@@ -563,6 +565,21 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    dos jogos só sobem depois do framework juntado; até lá o build usa
    `-DPSXRECOMP_ROOT=<worktree do framework>`. FM2 segue sem manual do jogador.
    Revisão (/analise) dos três feita e corrigida: framework 15f16fa0, WA2 65648a77, FM2 b866440.
+8. **FM2 aceita os dois discos** (decisão dela, 2026-12-02: "Disco traduzido direto, ou
+   japonês limpo + xdelta que o launcher aplica. Sem escolha de idioma."). *Feito, em ramos:*
+   - `[disc.patch]` no `[[disc]]` (game_schema.rs `DiscPatch`, validado): outra versão por
+     tamanho/MD5, patch por nome/MD5, imagem por nome/tamanho/MD5. Nada do FM2 no framework.
+   - `vcdiff.rs`: decodificador VCDIFF próprio (RFC 3284 + app header e Adler-32 do xdelta3);
+     recusa compressão secundária e tabela própria (o `FM2_ENG_EXT.xdelta` não usa: cabeçalho
+     `d6c3c4 00 04`, janelas `VCD_SOURCE|ADLER32`, 52 janelas de 8 MB).
+   - `discpatch.rs`: qual versão é o disco (tamanho; MD5 só da imagem, uma vez: `[disc] cue_ok`
+     guarda tamanho, hora e caminho), patch certo, `mount` (confere o disco, aplica em
+     `.bin.part`, confere a imagem, grava `.bin`/`.cue` em `<jogo>\disc\`). Status novos
+     `NeedsPatch` e `OtherRelease`; Continuar só com a imagem certa; o kit recebe sempre ela.
+   - Passo Disco (`ui/discpatch.rs`): disco lido fora da janela, linha Patch com Procurar e
+     arrastar (arrastar vale também no campo do disco), janela "Montando o disco do jogo" com
+     barra e Parar, erros no idioma; Configurações › Jogo leva ao passo Disco quando falta o
+     patch. Desinstalar apaga a imagem. `--state 41`-`48`; `--selftest mount CUE PATCH`.
 
 ---
 

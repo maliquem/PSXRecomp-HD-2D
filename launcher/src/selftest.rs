@@ -15,6 +15,8 @@
 //!   texpack FOLDER    the Mods window's texture pack check (texture_pack_install.cpp)
 //!   hacks [build]     DIR: a copy of a game folder; the disc patches found, and with
 //!                     `build` the patched disc made by its bof4_hackdisc.exe and checked
+//!   mount CUE PATCH   DIR: a test game folder; the [[disc]] patch applied to CUE into DIR\disc
+//!                     and the image checked as the Disc step does
 
 use crate::game::GameConfig;
 use crate::options::{self, Loaded, Options};
@@ -37,11 +39,16 @@ fn write(p: &Path, bytes: impl AsRef<[u8]>) {
     let _ = fs::write(p, bytes);
 }
 
-pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 {
+pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, arg2: Option<&str>, dir: &Path) -> i32 {
     match what {
         "disc" => {
+            let cue = Path::new(arg.unwrap_or(""));
             let serials: Vec<String> = game.disc.iter().map(|d| d.serial.clone()).collect();
-            let d = disc::check_disc(Path::new(arg.unwrap_or("")), &serials);
+            let mut d = disc::check_disc(cue, &serials);
+            if d.status == disc::Status::Ok {
+                // the release, for a disc with a [[disc]] patch
+                d = crate::player::check_slot(game, cue, d.disc - 1, "").0;
+            }
             println!("{}", d.line());
             (d.status != disc::Status::Ok) as i32
         }
@@ -69,6 +76,7 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, dir: &Path) -> i32 
         "steam" => selftest_steam(game, arg),
         "texpack" => selftest_texpack(game, arg),
         "hacks" => selftest_hacks(game, arg == Some("build"), dir),
+        "mount" => selftest_mount(game, arg, arg2, dir),
         _ => {
             println!("unknown selftest {what}");
             2
@@ -91,6 +99,36 @@ fn selftest_texpack(game: &GameConfig, arg: Option<&str>) -> i32 {
         }
     }
     0
+}
+
+/// `mount CUE PATCH`: what the Disc step does with the other release and its patch.
+fn selftest_mount(game: &GameConfig, cue: Option<&str>, patch: Option<&str>, dir: &Path) -> i32 {
+    let (Some(cue), Some(patch)) = (cue.map(Path::new), patch.map(Path::new)) else {
+        println!("usage: --selftest mount CUE PATCH --game-dir TEST_FOLDER");
+        return 2;
+    };
+    let Some(p) = game.disc.first().and_then(|d| d.patch.as_ref()) else {
+        println!("this game has no [[disc]] patch");
+        return 2;
+    };
+    let (check, _) = crate::player::check_slot(game, cue, 0, "");
+    println!("source {}", check.line());
+    if check.status != disc::Status::NeedsPatch {
+        return 1;
+    }
+    println!("patch ok={}", crate::discpatch::patch_ok(patch, p) as i32);
+    let started = std::time::Instant::now();
+    match crate::discpatch::mount(cue, patch, dir, p, &crate::hacks::Progress::default()) {
+        Ok((image, _)) => {
+            let (d, stamp) = crate::player::check_slot(game, &image, 0, "");
+            println!("image={} seconds={} {} read={}", image.display(), started.elapsed().as_secs(), d.line(), !stamp.is_empty() as i32);
+            (d.status != disc::Status::Ok) as i32
+        }
+        Err(e) => {
+            println!("mount failed: {e:?}");
+            1
+        }
+    }
 }
 
 fn selftest_hacks(game: &GameConfig, build: bool, dir: &Path) -> i32 {
