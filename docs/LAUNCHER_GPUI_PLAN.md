@@ -542,7 +542,8 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    Aplicar. Fazer cópia agora: saves (`.mcd`, `.options`, `.pst`, fora
    `backup_states`) em `Backups\AAAA-MM-DD HH.MM.SS`, inteira ou nada (`.part`).
    Restaurar cópia…: lista da mais nova para a mais velha, pergunta, e os saves
-   de agora viram uma cópia antes. Pasta do jogo sem pasta própria: só as
+   de agora viram uma cópia antes. Ficam as 10 mais novas (`saves::KEEP`,
+   decisão dela 2026-12-03); a restaurada nunca é apagada na mesma hora. Pasta do jogo sem pasta própria: só as
    linhas e o aviso. Passo Backup no setup (depois de Conquistas; Próximo
    aplica). `--cloud-home`; `--state 36` a `40`.
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).

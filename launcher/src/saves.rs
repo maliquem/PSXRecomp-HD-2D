@@ -11,6 +11,8 @@ use std::time::SystemTime;
 
 /// The copies' folder, in the player's folder.
 pub const BACKUPS: &str = "Backups";
+/// Copies kept: past these, the oldest is removed (her decision, 2026-12-03).
+pub const KEEP: usize = 10;
 
 fn lower(p: &Path) -> String {
     p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
@@ -137,9 +139,21 @@ pub enum CopyError {
     Restore { file: PathBuf, before: Option<String> },
 }
 
-/// Copies the saves into `<backups>\<now>`, whole or not at all.
+/// Copies the saves into `<backups>\<now>`, whole or not at all; the oldest
+/// copies past KEEP go.
 pub fn make_copy(saves: &Path, backups: &Path) -> Result<Copy, CopyError> {
-    make_copy_named(saves, backups, &now_stamp())
+    let c = make_copy_named(saves, backups, &now_stamp())?;
+    prune(backups, None);
+    Ok(c)
+}
+
+/// Removes the copies past the KEEP newest, never `spare` (the one just restored).
+fn prune(backups: &Path, spare: Option<&Path>) {
+    for c in copies(backups).into_iter().skip(KEEP) {
+        if !spare.is_some_and(|s| same_dir(s, &c.dir)) {
+            let _ = fs::remove_dir_all(&c.dir);
+        }
+    }
 }
 
 fn make_copy_named(saves: &Path, backups: &Path, stamp: &str) -> Result<Copy, CopyError> {
@@ -174,7 +188,9 @@ fn make_copy_named(saves: &Path, backups: &Path, stamp: &str) -> Result<Copy, Co
 /// Puts the copy's saves in place of the ones in `saves`, after a copy of those
 /// (returned: None when there were none).
 pub fn restore(copy: &Copy, saves: &Path, backups: &Path) -> Result<Option<Copy>, CopyError> {
-    restore_with(copy, saves, backups, &now_stamp())
+    let before = restore_with(copy, saves, backups, &now_stamp())?;
+    prune(backups, Some(&copy.dir));
+    Ok(before)
 }
 
 fn restore_with(copy: &Copy, saves: &Path, backups: &Path, stamp: &str) -> Result<Option<Copy>, CopyError> {
@@ -270,6 +286,27 @@ mod tests {
         // the same second twice
         let again = make_copy_named(&saves, &backups, "2026-01-01 10.00.00").unwrap();
         assert_eq!(again.name, "2026-01-01 10.00.00 (2)");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_the_newest_copies_stay() {
+        let d = temp("keep");
+        let (saves, backups) = (d.join("Saves"), d.join("Backups"));
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("card1.mcd"), b"one").unwrap();
+        for h in 0..KEEP + 2 {
+            make_copy_named(&saves, &backups, &format!("2026-01-01 {h:02}.00.00")).unwrap();
+        }
+        let oldest = copies(&backups).pop().unwrap();
+        prune(&backups, Some(&oldest.dir));
+        let names: Vec<_> = copies(&backups).into_iter().map(|c| c.name).collect();
+        assert_eq!(names.len(), KEEP + 1);
+        assert_eq!(names[KEEP - 1], format!("2026-01-01 {:02}.00.00", 2));
+        assert_eq!(names[KEEP], oldest.name); // the one just restored stays
+        prune(&backups, None);
+        assert_eq!(copies(&backups).len(), KEEP);
+        assert!(!oldest.dir.exists());
         let _ = fs::remove_dir_all(&d);
     }
 
