@@ -250,7 +250,7 @@ impl Flow {
 
 /// This launcher's version, as Installed apps and the About line show it.
 pub fn version() -> &'static str {
-    option_env!("PSX_LAUNCHER_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+    option_env!("PSX_LAUNCHER_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
 impl LauncherView {

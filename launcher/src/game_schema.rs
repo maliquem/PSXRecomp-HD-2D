@@ -47,6 +47,9 @@ pub struct GameSection {
     /// "owner/name" on GitHub, for Installed apps' link; empty: none.
     #[serde(default)]
     pub repo: String,
+    /// The exe's icon (.ico), relative to launcher.toml; empty: Windows' default.
+    #[serde(default)]
+    pub icon: String,
 }
 
 #[derive(serde::Deserialize, Clone, Debug)]

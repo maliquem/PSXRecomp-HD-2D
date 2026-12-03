@@ -158,4 +158,19 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         super::selftest_controls(&dir).unwrap();
     }
+
+    /// The game's runtime binds Rewind to F8 by default (host_keymap.c, with
+    /// the framework's rewind); the launcher must show and save the same.
+    #[test]
+    fn rewind_defaults_to_f8() {
+        let _c = crate::controls::adapter();
+        let dir = std::env::temp_dir().join(format!("psx-launcher-rewind-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("config.ini");
+        super::keymap_load(&ini).unwrap();
+        super::keymap_save(&ini).unwrap();
+        let saved = std::fs::read_to_string(&ini).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(saved.lines().any(|l| l.replace(' ', "") == "Rewind=F8"), "{saved}");
+    }
 }

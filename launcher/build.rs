@@ -51,6 +51,7 @@ fn main() {
     }
     let key = key.map_or_else(|| "&[]".to_owned(), |k| format!("include_bytes!({k:?})"));
     let control_sources: Vec<PathBuf> = cfg.controls.sources.iter().map(|s| resolve(s, "controls.sources")).collect();
+    let icon = (!cfg.game.icon.is_empty()).then(|| resolve(&cfg.game.icon, "game.icon"));
 
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("game.toml"), &text).unwrap();
@@ -69,10 +70,32 @@ fn main() {
     );
     std::fs::write(out.join("embedded.rs"), embedded).unwrap();
 
+    windows_resources(&cfg.game.name, icon.as_deref(), &out);
     compile_framework_c();
     compile_texture_validator();
     compile_game_options(&adapter, &option_sources);
     compile_game_controls(&controls, &control_sources);
+}
+
+/// The exe's icon and the version data Explorer shows (product name,
+/// description, version: PSX_LAUNCHER_VERSION, the game's, else the crate's).
+fn windows_resources(name: &str, icon: Option<&Path>, out: &Path) {
+    println!("cargo:rerun-if-env-changed=PSX_LAUNCHER_VERSION");
+    let version = std::env::var("PSX_LAUNCHER_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap());
+    let mut n = version.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u16>().unwrap_or(0));
+    let numbers = format!("{},{},{},0", n.next().unwrap_or(0), n.next().unwrap_or(0), n.next().unwrap_or(0));
+    let quoted = |s: &str| s.replace('"', "\"\"");
+    let mut rc = String::from("#pragma code_page(65001)\n");
+    if let Some(icon) = icon {
+        rc += &format!("1 ICON \"{}\"\n", icon.display().to_string().replace('\\', "/"));
+    }
+    let (name, version) = (quoted(name), quoted(&version));
+    rc += &format!(
+        "1 VERSIONINFO\nFILEVERSION {numbers}\nPRODUCTVERSION {numbers}\nFILEOS 0x40004\nFILETYPE 0x1\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904b0\"\n  BEGIN\n   VALUE \"ProductName\", \"{name}\"\n   VALUE \"FileDescription\", \"{name} Launcher\"\n   VALUE \"FileVersion\", \"{version}\"\n   VALUE \"ProductVersion\", \"{version}\"\n  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x409, 1200\n END\nEND\n"
+    );
+    let path = out.join("launcher.rc");
+    std::fs::write(&path, rc).unwrap();
+    embed_resource::compile(&path, embed_resource::NONE).manifest_optional().unwrap();
 }
 
 /// The game's options table and its launcher_options.h adapter.
@@ -226,5 +249,11 @@ fn compile_framework_c() {
         .include(Path::new(sdl3_src::SOURCE_DIR).join("include"))
         .define("PSX_SDL3", None)
         .warnings(false);
+    // host_keymap.c binds Rewind (F8) only in a game built with the framework's
+    // rewind, as runtime.cmake has it by default: PSX_LAUNCHER_REWIND=0 for one without
+    println!("cargo:rerun-if-env-changed=PSX_LAUNCHER_REWIND");
+    if std::env::var("PSX_LAUNCHER_REWIND").map_or(true, |v| v != "0") {
+        build.define("PSX_HAS_RBENGINE_SNAP", "1");
+    }
     build.compile("psxrecomp_framework_c");
 }
