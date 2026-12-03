@@ -5644,31 +5644,30 @@ Reads host GPU load and memory figures from NVML, DXGI and PDH counters on a bac
 
 Host keyboard bindings: loads, stores and matches the [KeyMap] section that maps keys and modifiers to host actions such as fullscreen or turbo.
 
-- `want_default` (L44) — Returns 1 when an action has no binding and was not explicitly unbound, so its built-in default should apply.
-- `ieq` (L48) — Case-insensitive string equality; returns 0 when either string is NULL.
-- `starts_ci` (L59) — Case-insensitive test whether string s starts with prefix pfx.
-- `trim_inplace` (L70) — Removes leading and trailing spaces, tabs and line breaks from a string in place.
-- `clear_all` (L81) — Removes every binding from every host action.
-- `add_bind` (L85) — Adds one key binding (keycode, scancode and modifiers) to an action; ignores invalid actions and zero keycodes.
-- `apply_defaults` (L97) — Adds the built-in key bindings for each action that has no bindings of its own.
-- `parse_one_token` (L134) — Parse one "Ctrl+Alt+PageUp" token into key+mods.
-- `parse_value` (L165) — forward-decl to implement parse_array and parse_table
-- `action_for_key` (L180) — Maps an action name from the config file, such as Fullscreen or Turbo, to its action code.
-- `host_keymap_load` (L199) — Load [KeyMap] from path (NULL => no file, apply defaults only).
-- `canonical_mods` (L253) — A physical key event reports which side's modifier is down (KMOD_LCTRL or KMOD_RCTRL), while a binding means "either Ctrl".
-- `host_keymap_match_event` (L261) — Returns 1 when a key event with its keycode, scancode and modifiers matches a binding of the given action.
-- `host_keymap_match` (L277) — 1 if (keycode, mod) matches a binding for 'action'.
-- `host_keymap_down` (L281) — 1 if any configured bind for 'action' is currently held.
-- `host_keymap_get` (L296) — For a title's controls menu (psx_input_config.h): the first binding of 'action' as a scancode and its Ctrl/Alt/Shift mods (*mods may be NULL); 0 when unbound.
-- `host_keymap_set` (L304) — Bind 'action' to one key (scancode, mods); scancode 0 = unbound.
-- `host_keymap_add` (L318) — One more key for 'action' (a title's defaults: F11 and Alt+Enter); the first stays the one host_keymap_get gives.
-- `host_keymap_reset_defaults` (L330) — Every action back to its built-in default.
-- `action_value` (L342) — "Ctrl+Alt+Name,..." as parse_value reads it; "None" when unbound.
-- `replace_file` (L356) — Puts the written, closed tmp in place of path in one step, so a crash or a full disk mid-write leaves the old file whole.
-- `host_keymap_save` (L364) — Write [KeyMap] (every action) into config_ini_path, keeping the file's other sections and lines.
-- `overlay_safe_key_token` (L421) — Rewind overlay FONT8 only draws ASCII 32..90 (space..Z); lowercase is uppercased by the drawer.
-- `append_overlay_safe` (L446) — Copy SDL key name into dst, uppercasing a-z and replacing any byte outside the overlay glyph range with '?'.
-- `host_keymap_label` (L464) — Format the primary bind for 'action' into out (e.g.
+- `want_default` (L45) — Returns 1 when an action has no binding and was not explicitly unbound, so its built-in default should apply.
+- `ieq` (L49) — Case-insensitive string equality; returns 0 when either string is NULL.
+- `starts_ci` (L60) — Case-insensitive test whether string s starts with prefix pfx.
+- `trim_inplace` (L71) — Removes leading and trailing spaces, tabs and line breaks from a string in place.
+- `clear_all` (L82) — Removes every binding from every host action.
+- `add_bind` (L86) — Adds one key binding (keycode, scancode and modifiers) to an action; ignores invalid actions and zero keycodes.
+- `apply_defaults` (L98) — Adds the built-in key bindings for each action that has no bindings of its own.
+- `parse_one_token` (L135) — Parse one "Ctrl+Alt+PageUp" token into key+mods.
+- `parse_value` (L166) — forward-decl to implement parse_array and parse_table
+- `action_for_key` (L181) — Maps an action name from the config file, such as Fullscreen or Turbo, to its action code.
+- `host_keymap_load` (L200) — Load [KeyMap] from path (NULL => no file, apply defaults only).
+- `canonical_mods` (L254) — A physical key event reports which side's modifier is down (KMOD_LCTRL or KMOD_RCTRL), while a binding means "either Ctrl".
+- `host_keymap_match_event` (L262) — Returns 1 when a key event with its keycode, scancode and modifiers matches a binding of the given action.
+- `host_keymap_match` (L278) — 1 if (keycode, mod) matches a binding for 'action'.
+- `host_keymap_down` (L282) — 1 if any configured bind for 'action' is currently held.
+- `host_keymap_get` (L297) — For a title's controls menu (psx_input_config.h): the first binding of 'action' as a scancode and its Ctrl/Alt/Shift mods (*mods may be NULL); 0 when unbound.
+- `host_keymap_set` (L305) — Bind 'action' to one key (scancode, mods); scancode 0 = unbound.
+- `host_keymap_add` (L319) — One more key for 'action' (a title's defaults: F11 and Alt+Enter); the first stays the one host_keymap_get gives.
+- `host_keymap_reset_defaults` (L331) — Every action back to its built-in default.
+- `action_value` (L343) — "Ctrl+Alt+Name,..." as parse_value reads it; "None" when unbound.
+- `host_keymap_save` (L356) — Write [KeyMap] (every action) into config_ini_path, keeping the file's other sections and lines.
+- `overlay_safe_key_token` (L413) — Rewind overlay FONT8 only draws ASCII 32..90 (space..Z); lowercase is uppercased by the drawer.
+- `append_overlay_safe` (L438) — Copy SDL key name into dst, uppercasing a-z and replacing any byte outside the overlay glyph range with '?'.
+- `host_keymap_label` (L456) — Format the primary bind for 'action' into out (e.g.
 
 ### runtime/src/host_osd.c
 
@@ -7363,67 +7362,66 @@ Picks the overlay compile backend (gcc, tcc or auto) once at startup and reports
 
 Writes overlay capture manifests and snapshots to disk (atomically, with history and background writers) and drives the automatic capture trigger.
 
-- `capture_next_sequence` (L77) — Returns the next snapshot sequence number, using an atomic add so it never waits on the file lock.
-- `capture_process_id` (L98) — Current process id, used to build unique temporary file names.
-- `sanitize_filename` (L107) — Copies src into dst keeping only filename-safe characters, truncated to fit.
-- `sync_file` (L118) — Flushes a file and forces its data to disk; 1 on success.
-- `atomic_replace_file` (L128) — Renames tmp_path over path as one write-through step; 1 on success.
-- `capture_file_sig` (L138) — 64-bit FNV-1a hash of a file's bytes; 0 when the file cannot be read.
-- `capture_path_dirname` (L157) — Directory portion of 'path' (no trailing separator); "." when 'path' has no separator.
-- `write_b64` (L180) — Writes binary data to the file as base64 text.
-- `overlay_capture_set_out_dir` (L196) — Call once at startup (before the run loop) with the exe directory.
-- `overlay_capture_set_path` (L205) — Set the canonical capture manifest path directly.
-- `overlay_capture_init` (L220) — Legacy init alias kept for compatibility; same as set_out_dir.
-- `overlay_capture_set_enabled` (L225) — Enable/disable overlay capture.
-- `overlay_capture_configure_history` (L230) — Sets whether the capture history is kept, where it persists and the game id it is filed under.
-- `overlay_capture_on_dma` (L274) — Notes a CD-to-RAM DMA of an overlay, recording its load address, size and a copy of its bytes.
-- `write_json_window` (L336) — Emit every dirty-page run within [win_lo_page, win_hi_page) as a capture region.
-- `write_json_snapshot` (L495) — Writes one capture snapshot of the region bitmaps to path as JSON.
-- `capture_copy_file` (L540) — Copies one file to another; 1 on success.
-- `capture_files_equal` (L561) — 1 when two files have identical bytes.
-- `copy_file_atomic` (L578) — Copies a file through a temporary file and renames it into place, so readers never see a partial copy.
-- `append_history_record` (L609) — Append the canonical JSON array as one minified JSONL record.
-- `write_json_string` (L658) — Writes a string as a JSON string literal, with escapes.
-- `append_history_reference` (L678) — Dev persistence already owns an atomically published immutable full JSON snapshot.
-- `persist_history_snapshot` (L707) — Keeps a copy of a snapshot in the persistent history folder, named by its content signature.
-- `capture_commit_temp` (L755) — Persist one coherent snapshot for three deliberately different roles: - capture_path is the legacy/latest manifest consumed by existing tools; - capture_path.d/<content-hash>.json is immutable additiv
-- `capture_executed_pages` (L848) — Marks as captured every RAM page that executed code within the scope, optionally with its neighbouring pages.
-- `overlay_capture_write_current` (L876) — Writes the current capture for a scope (manifest and history) and returns its content signature.
-- `overlay_capture_write_json` (L901) — Write overlay_captures.json to the directory supplied at init time.
-- `overlay_capture_before_dma` (L911) — Called before a to-RAM CD DMA overwrites its destination.
-- `overlay_capture_count` (L979) — Returns number of unique overlays captured so far.
-- `autocap_now_ms` (L1049) — Milliseconds since the SDL timer started, used for auto-capture timing.
-- `preserve_queue_has_room` (L1121) — 1 while the outgoing-snapshot queue holds fewer entries than its cap.
-- `preserve_entry_released` (L1132) — The writer is done with an entry: committed, or given up at shutdown.
-- `overlay_autocapture_set_enabled` (L1139) — Variant-capture automation (step 2.8): per-vblank tick that fires an automatic capture + background compile when the dirty-RAM interpreter shows sustained pressure inside a capture window (an uncovere
-- `overlay_autocapture_get_status` (L1143) — Reports whether auto-capture is enabled, how many triggers fired and the last instruction delta.
-- `overlay_autocapture_last_insns_delta` (L1150) — Instruction count difference measured at the last pressure sample.
-- `overlay_autocapture_get_futility` (L1154) — Reports the current backoff and the count of futile captures.
-- `overlay_autocapture_gate_name` (L1164) — Wedge report: the latched gate and time since the last completed pressure sample.
-- `overlay_autocapture_ms_since_sample` (L1178) — Milliseconds since the last completed pressure sample; 0 before the first sample (nothing to conclude yet).
-- `overlay_autocapture_get_gates` (L1184) — Reports the state of each capture gate: capture active, background write state and attempts, and provider pending and attempts.
-- `overlay_capture_test_write_state` (L1201) — Test hook: current state of the background manifest writer.
-- `overlay_capture_test_write_attempts` (L1204) — Test hook: how many attempts the pending manifest write has made.
-- `overlay_capture_test_provider_pending` (L1207) — Test hook: 1 while a compile request to the provider is pending.
-- `overlay_capture_test_set_preserve_cap` (L1211) — The queue of outgoing snapshots: a cap of 0 restores the built-in one.
-- `overlay_capture_test_preserve_cap` (L1217) — Test hook: the current cap of the outgoing-snapshot queue.
-- `overlay_capture_test_hold_preserve_writer` (L1219) — While held the writer takes no entry, so a test fills the queue exactly.
-- `overlay_capture_test_preserve_losses` (L1230) — Snapshots dropped on the emulation thread; failed writes of the writer thread; entries it gave up at shutdown.
-- `overlay_capture_test_preserve_counts` (L1242) — Entries queued or being written now; the most there ever were; entries ever queued; snapshots committed on the emulation thread at the cap.
-- `autocap_write_job_free` (L1264) — FNV-1a of the just-written capture manifest.
-- `autocap_write_thread_main` (L1272) — Thread body that writes the capture manifest in the background and stores its signature in the job.
-- `autocap_write_retry_delay` (L1284) — Frames to wait before retrying a failed manifest write; grows with the attempt count up to a cap.
-- `autocap_provider_request_try` (L1296) — A durable contribution and a successfully started compiler request are two separate commits.
-- `autocap_write_launch` (L1334) — Marks a background manifest write as in progress and starts it on a worker thread.
-- `capture_snapshot_create` (L1350) — Copy coherent inputs on the emulation thread, then perform base64 formatting, file I/O, and verification reread on a worker.
-- `autocap_write_start` (L1406) — Starts a background manifest write covering the executed code, scoped to live coverage to keep it small.
-- `preserve_write_thread_main` (L1422) — Worker loop that writes queued preserved snapshots to disk, retrying on failure.
-- `preserve_writer_start` (L1486) — Creates the preserve-writer mutex, condition and worker thread once; 0 when that fails.
-- `preserve_snapshot_enqueue_owned` (L1506) — Transfer ownership of an already-coherent immutable snapshot to the retrying FIFO.
-- `preserve_snapshot_async` (L1530) — Capture coherent bytes before DMA mutates RAM, but keep base64, hashing, copying, and fsync off the emulation thread.
-- `overlay_autocapture_tick` (L1540) — Per-vblank check of auto-capture pressure: samples it, latches the gates and fires a capture when pressure stays high.
-- `overlay_capture_wait_pending` (L1649) — Join any background snapshot writer before process shutdown.
-- `overlay_autocapture_shutdown` (L1678) — Join any in-flight atomic writer before the final shutdown snapshot.
+- `capture_next_sequence` (L78) — Returns the next snapshot sequence number, using an atomic add so it never waits on the file lock.
+- `capture_process_id` (L99) — Current process id, used to build unique temporary file names.
+- `sanitize_filename` (L108) — Copies src into dst keeping only filename-safe characters, truncated to fit.
+- `sync_file` (L119) — Flushes a file and forces its data to disk; 1 on success.
+- `capture_file_sig` (L129) — 64-bit FNV-1a hash of a file's bytes; 0 when the file cannot be read.
+- `capture_path_dirname` (L148) — Directory portion of 'path' (no trailing separator); "." when 'path' has no separator.
+- `write_b64` (L171) — Writes binary data to the file as base64 text.
+- `overlay_capture_set_out_dir` (L187) — Call once at startup (before the run loop) with the exe directory.
+- `overlay_capture_set_path` (L196) — Set the canonical capture manifest path directly.
+- `overlay_capture_init` (L211) — Legacy init alias kept for compatibility; same as set_out_dir.
+- `overlay_capture_set_enabled` (L216) — Enable/disable overlay capture.
+- `overlay_capture_configure_history` (L221) — Sets whether the capture history is kept, where it persists and the game id it is filed under.
+- `overlay_capture_on_dma` (L265) — Notes a CD-to-RAM DMA of an overlay, recording its load address, size and a copy of its bytes.
+- `write_json_window` (L327) — Emit every dirty-page run within [win_lo_page, win_hi_page) as a capture region.
+- `write_json_snapshot` (L486) — Writes one capture snapshot of the region bitmaps to path as JSON.
+- `capture_copy_file` (L531) — Copies one file to another; 1 on success.
+- `capture_files_equal` (L552) — 1 when two files have identical bytes.
+- `copy_file_atomic` (L569) — Copies a file through a temporary file and renames it into place, so readers never see a partial copy.
+- `append_history_record` (L600) — Append the canonical JSON array as one minified JSONL record.
+- `write_json_string` (L649) — Writes a string as a JSON string literal, with escapes.
+- `append_history_reference` (L669) — Dev persistence already owns an atomically published immutable full JSON snapshot.
+- `persist_history_snapshot` (L698) — Keeps a copy of a snapshot in the persistent history folder, named by its content signature.
+- `capture_commit_temp` (L746) — Persist one coherent snapshot for three deliberately different roles: - capture_path is the legacy/latest manifest consumed by existing tools; - capture_path.d/<content-hash>.json is immutable additiv
+- `capture_executed_pages` (L839) — Marks as captured every RAM page that executed code within the scope, optionally with its neighbouring pages.
+- `overlay_capture_write_current` (L867) — Writes the current capture for a scope (manifest and history) and returns its content signature.
+- `overlay_capture_write_json` (L892) — Write overlay_captures.json to the directory supplied at init time.
+- `overlay_capture_before_dma` (L902) — Called before a to-RAM CD DMA overwrites its destination.
+- `overlay_capture_count` (L970) — Returns number of unique overlays captured so far.
+- `autocap_now_ms` (L1040) — Milliseconds since the SDL timer started, used for auto-capture timing.
+- `preserve_queue_has_room` (L1112) — 1 while the outgoing-snapshot queue holds fewer entries than its cap.
+- `preserve_entry_released` (L1123) — The writer is done with an entry: committed, or given up at shutdown.
+- `overlay_autocapture_set_enabled` (L1130) — Variant-capture automation (step 2.8): per-vblank tick that fires an automatic capture + background compile when the dirty-RAM interpreter shows sustained pressure inside a capture window (an uncovere
+- `overlay_autocapture_get_status` (L1134) — Reports whether auto-capture is enabled, how many triggers fired and the last instruction delta.
+- `overlay_autocapture_last_insns_delta` (L1141) — Instruction count difference measured at the last pressure sample.
+- `overlay_autocapture_get_futility` (L1145) — Reports the current backoff and the count of futile captures.
+- `overlay_autocapture_gate_name` (L1155) — Wedge report: the latched gate and time since the last completed pressure sample.
+- `overlay_autocapture_ms_since_sample` (L1169) — Milliseconds since the last completed pressure sample; 0 before the first sample (nothing to conclude yet).
+- `overlay_autocapture_get_gates` (L1175) — Reports the state of each capture gate: capture active, background write state and attempts, and provider pending and attempts.
+- `overlay_capture_test_write_state` (L1192) — Test hook: current state of the background manifest writer.
+- `overlay_capture_test_write_attempts` (L1195) — Test hook: how many attempts the pending manifest write has made.
+- `overlay_capture_test_provider_pending` (L1198) — Test hook: 1 while a compile request to the provider is pending.
+- `overlay_capture_test_set_preserve_cap` (L1202) — The queue of outgoing snapshots: a cap of 0 restores the built-in one.
+- `overlay_capture_test_preserve_cap` (L1208) — Test hook: the current cap of the outgoing-snapshot queue.
+- `overlay_capture_test_hold_preserve_writer` (L1210) — While held the writer takes no entry, so a test fills the queue exactly.
+- `overlay_capture_test_preserve_losses` (L1221) — Snapshots dropped on the emulation thread; failed writes of the writer thread; entries it gave up at shutdown.
+- `overlay_capture_test_preserve_counts` (L1233) — Entries queued or being written now; the most there ever were; entries ever queued; snapshots committed on the emulation thread at the cap.
+- `autocap_write_job_free` (L1255) — FNV-1a of the just-written capture manifest.
+- `autocap_write_thread_main` (L1263) — Thread body that writes the capture manifest in the background and stores its signature in the job.
+- `autocap_write_retry_delay` (L1275) — Frames to wait before retrying a failed manifest write; grows with the attempt count up to a cap.
+- `autocap_provider_request_try` (L1287) — A durable contribution and a successfully started compiler request are two separate commits.
+- `autocap_write_launch` (L1325) — Marks a background manifest write as in progress and starts it on a worker thread.
+- `capture_snapshot_create` (L1341) — Copy coherent inputs on the emulation thread, then perform base64 formatting, file I/O, and verification reread on a worker.
+- `autocap_write_start` (L1397) — Starts a background manifest write covering the executed code, scoped to live coverage to keep it small.
+- `preserve_write_thread_main` (L1413) — Worker loop that writes queued preserved snapshots to disk, retrying on failure.
+- `preserve_writer_start` (L1477) — Creates the preserve-writer mutex, condition and worker thread once; 0 when that fails.
+- `preserve_snapshot_enqueue_owned` (L1497) — Transfer ownership of an already-coherent immutable snapshot to the retrying FIFO.
+- `preserve_snapshot_async` (L1521) — Capture coherent bytes before DMA mutates RAM, but keep base64, hashing, copying, and fsync off the emulation thread.
+- `overlay_autocapture_tick` (L1531) — Per-vblank check of auto-capture pressure: samples it, latches the gates and fires a capture when pressure stays high.
+- `overlay_capture_wait_pending` (L1640) — Join any background snapshot writer before process shutdown.
+- `overlay_autocapture_shutdown` (L1669) — Join any in-flight atomic writer before the final shutdown snapshot.
 
 ### runtime/src/overlay_loader.c
 
@@ -8097,17 +8095,17 @@ Keeps the guest CPU cycle clock and charges device, timing and idle-skip work ag
 (what this file is for)
 
 - `psx_card_list_saves` (L45) — The saves on a 128 KB card image (broken chains are skipped).
-- `rec_find` (L85)
-- `rec_by_sha` (L93)
-- `rec_remove` (L100)
-- `rec_put` (L106)
-- `save_named` (L121)
+- `rec_find` (L85) — The record of the save 'name' on 'card', NULL when none.
+- `rec_by_sha` (L93) — Any record whose save has these bytes (a copy of it on another card), NULL when none.
+- `rec_remove` (L100) — Drops a record (the last one takes its place).
+- `rec_put` (L106) — Records or updates a save's disc, time and bytes; full registry: nothing.
+- `save_named` (L121) — The save 'name' in a card's list, NULL when none.
 - `prune` (L130) — Records of 'card' whose save is not in 'list' (or, with 'strict', whose bytes differ) go away.
 - `psx_disc_saves_card_seen` (L140) — A card in slot 0/1 seen for the first time this session (or after a rebind): prune, inherit copies, and remember its saves as they are now.
 - `psx_disc_saves_card_written` (L156) — The game wrote the card: saves that changed since the last look get 'disc' and 'now'; copies inherit; deleted saves lose their record.
 - `psx_disc_saves_disc_of_block` (L184) — Recorded disc of the save holding 'block' (0..14) on the card in 'slot', 0 when that block holds no recorded save.
 - `psx_disc_saves_newest` (L197) — Disc of the newest recorded save on the cards seen, 0 when none.
-- `hex_sha` (L214)
+- `hex_sha` (L214) — Reads 64 hex digits into a SHA-256; 0 when they are not.
 - `psx_disc_saves_open` (L224) — Load the registry file (missing = empty).
 - `psx_disc_saves_flush` (L262) — Write the file if anything changed.
 
@@ -8205,43 +8203,42 @@ SDL haptic backend that plays force feedback effects for the JogCon controller.
 
 Loads, saves and resolves the keyboard-to-pad bindings in keybinds.ini and builds the PSX pad word.
 
-- `psx_keybinds_set_session_player` (L93) — Trusted title mod's temporary sampling profile.
-- `psx_keybinds_clear_session_players` (L99) — Clears all session sampling profiles so every player falls back to the normal bindings.
-- `trim` (L140) — Trims leading and trailing whitespace from a string in place.
-- `name_to_scancode` (L148) — Turns a key name from the INI file into an SDL scancode, accepting mouse button names; unknown names give unknown.
-- `scancode_to_name` (L181) — Returns the INI name for a scancode, including mouse buttons; returns None for an unknown key.
-- `derive_ini_path` (L198) — Resolve keybinds.ini alongside exe_path.
-- `write_player_section` (L232) — Writes one player's primary and alternate bindings as an INI section.
-- `replace_file` (L250) — Puts the written, closed tmp in place of path in one step, so a crash or a full disk mid-write leaves the old file whole.
-- `write_ini` (L259) — Writes the whole keybinds.ini file: a header comment and a section for every player.
-- `player_all_unbound` (L294) — Returns 1 when none of a player's primary bindings is set.
-- `promote_empty_players` (L304) — Older keybinds.ini left P2+ fully unbound.
-- `load_ini` (L311) — Reads keybinds.ini and applies its player sections to the bindings.
-- `psx_keybinds_init` (L365) — Initialize from <exe_dir>/keybinds.ini.
-- `psx_keybinds_get` (L372) — Read-only view of the current bindings.
-- `player_binds_c` (L374) — Returns a read-only pointer to a player's primary bindings, using player 1 for an invalid number.
-- `player_binds` (L378) — Returns a writable pointer to a player's primary bindings, using player 1 for an invalid number.
-- `psx_keybinds_suppress_control` (L388) — Runtime-owned host controls consumed by optional local input capture.
-- `psx_keybinds_release_control` (L393) — Clears the runtime suppression on one scancode for a player, so the game sees that key again.
-- `psx_keybinds_control_suppressed` (L398) — Returns 1 if the scancode is currently suppressed for this player.
-- `psx_keybinds_host_keys` (L402) — Host hotkey polling gets a keyboard view excluding consumed P1 sources.
-- `held_sc` (L409) — Returns whether a scancode is held, reading mouse buttons from the mouse state and keys from the keyboard array.
-- `held` (L428) — Is the input at button-def index i held for this player, via either its primary or its alternate binding?
-- `psx_keybinds_pad_word` (L441) — Build the 16-bit ACTIVE-LOW PSX button word for 'player' from the SDL keyboard state (bits per the standard PSX pad word; unbound inputs never assert).
-- `psx_keybinds_sticks` (L452) — Fill analog-stick bytes (0x80 centred): out[0]=LX, out[1]=LY, out[2]=RX, out[3]=RY, from the player's stick-direction binds.
-- `psx_keybinds_dpad_active` (L465) — True if any of the player's D-pad direction binds is currently held (used by the hybrid pad-mode auto-switch: a D-pad press flips the pad to digital).
-- `psx_keybinds_button_count` (L474) — ── Rebind API (launcher Controls page) ──────────────────────────────────── Buttons are indexed 0..PSX_KB_COUNT-1 (see PsxKeybindButton).
-- `psx_keybinds_button_name` (L476) — Returns the internal name of a button index, such as up, or a question mark when out of range.
-- `psx_keybinds_button_label` (L480) — Returns the display label of a button index, or a question mark when out of range.
-- `psx_keybinds_get_button` (L485) — const char *psx_keybinds_button_name(int button); /* "up".."rs_right" const char *psx_keybinds_button_label(int button); /* pretty, e.g.
-- `dpad_stick_pair` (L495) — A key drives ONE input per player: clear it from every other primary and alternate slot before it lands, or one press asserts two buttons.
-- `take_key` (L500) — Clears a key from every other binding slot of the player so one key drives only one input.
-- `psx_keybinds_set_button` (L512) — Binds a scancode to a player's primary slot for a button, clearing that key from other slots first.
-- `player_alt_binds` (L519) — Returns a writable pointer to a player's alternate bindings, using player 1 for an invalid number.
-- `psx_keybinds_get_button_alt` (L525) — Alternate (secondary) binding per control: both the primary and the alt assert the input (e.g.
-- `psx_keybinds_set_button_alt` (L530) — Binds a scancode to a player's alternate slot for a button, clearing that key from other slots first.
-- `psx_keybinds_reset_player` (L536) — Reset one player's bindings to the shared built-in primary defaults and clear that player's alternate bindings.
-- `psx_keybinds_save` (L542) — Persist the current bindings to keybinds.ini (path resolved by psx_keybinds_init; call that first).
+- `psx_keybinds_set_session_player` (L94) — Trusted title mod's temporary sampling profile.
+- `psx_keybinds_clear_session_players` (L100) — Clears all session sampling profiles so every player falls back to the normal bindings.
+- `trim` (L141) — Trims leading and trailing whitespace from a string in place.
+- `name_to_scancode` (L149) — Turns a key name from the INI file into an SDL scancode, accepting mouse button names; unknown names give unknown.
+- `scancode_to_name` (L182) — Returns the INI name for a scancode, including mouse buttons; returns None for an unknown key.
+- `derive_ini_path` (L199) — Resolve keybinds.ini alongside exe_path.
+- `write_player_section` (L233) — Writes one player's primary and alternate bindings as an INI section.
+- `write_ini` (L251) — Writes the whole keybinds.ini file: a header comment and a section for every player.
+- `player_all_unbound` (L286) — Returns 1 when none of a player's primary bindings is set.
+- `promote_empty_players` (L296) — Older keybinds.ini left P2+ fully unbound.
+- `load_ini` (L303) — Reads keybinds.ini and applies its player sections to the bindings.
+- `psx_keybinds_init` (L357) — Initialize from <exe_dir>/keybinds.ini.
+- `psx_keybinds_get` (L364) — Read-only view of the current bindings.
+- `player_binds_c` (L366) — Returns a read-only pointer to a player's primary bindings, using player 1 for an invalid number.
+- `player_binds` (L370) — Returns a writable pointer to a player's primary bindings, using player 1 for an invalid number.
+- `psx_keybinds_suppress_control` (L380) — Runtime-owned host controls consumed by optional local input capture.
+- `psx_keybinds_release_control` (L385) — Clears the runtime suppression on one scancode for a player, so the game sees that key again.
+- `psx_keybinds_control_suppressed` (L390) — Returns 1 if the scancode is currently suppressed for this player.
+- `psx_keybinds_host_keys` (L394) — Host hotkey polling gets a keyboard view excluding consumed P1 sources.
+- `held_sc` (L401) — Returns whether a scancode is held, reading mouse buttons from the mouse state and keys from the keyboard array.
+- `held` (L420) — Is the input at button-def index i held for this player, via either its primary or its alternate binding?
+- `psx_keybinds_pad_word` (L433) — Build the 16-bit ACTIVE-LOW PSX button word for 'player' from the SDL keyboard state (bits per the standard PSX pad word; unbound inputs never assert).
+- `psx_keybinds_sticks` (L444) — Fill analog-stick bytes (0x80 centred): out[0]=LX, out[1]=LY, out[2]=RX, out[3]=RY, from the player's stick-direction binds.
+- `psx_keybinds_dpad_active` (L457) — True if any of the player's D-pad direction binds is currently held (used by the hybrid pad-mode auto-switch: a D-pad press flips the pad to digital).
+- `psx_keybinds_button_count` (L466) — ── Rebind API (launcher Controls page) ──────────────────────────────────── Buttons are indexed 0..PSX_KB_COUNT-1 (see PsxKeybindButton).
+- `psx_keybinds_button_name` (L468) — Returns the internal name of a button index, such as up, or a question mark when out of range.
+- `psx_keybinds_button_label` (L472) — Returns the display label of a button index, or a question mark when out of range.
+- `psx_keybinds_get_button` (L477) — const char *psx_keybinds_button_name(int button); /* "up".."rs_right" const char *psx_keybinds_button_label(int button); /* pretty, e.g.
+- `dpad_stick_pair` (L487) — A key drives ONE input per player: clear it from every other primary and alternate slot before it lands, or one press asserts two buttons.
+- `take_key` (L492) — Clears a key from every other binding slot of the player so one key drives only one input.
+- `psx_keybinds_set_button` (L504) — Binds a scancode to a player's primary slot for a button, clearing that key from other slots first.
+- `player_alt_binds` (L511) — Returns a writable pointer to a player's alternate bindings, using player 1 for an invalid number.
+- `psx_keybinds_get_button_alt` (L517) — Alternate (secondary) binding per control: both the primary and the alt assert the input (e.g.
+- `psx_keybinds_set_button_alt` (L522) — Binds a scancode to a player's alternate slot for a button, clearing that key from other slots first.
+- `psx_keybinds_reset_player` (L528) — Reset one player's bindings to the shared built-in primary defaults and clear that player's alternate bindings.
+- `psx_keybinds_save` (L534) — Persist the current bindings to keybinds.ini (path resolved by psx_keybinds_init; call that first).
 
 ### runtime/src/psx_lobby_client.c
 
@@ -10166,11 +10163,9 @@ Probes and decodes encoded texture images, using stb_image and WebP, within size
 
 ### runtime/src/texture_pack_install.cpp
 
-- `gpu_hd_textures_validate_install` (L30): finds the pack folder, checks the game, one pack, no links, every image name, scale and size; writes the resolved folder and "Installed - N validated images" or why not.
-
-- `normalized` (L18)
-- `target_matches` (L21)
-- `gpu_hd_textures_validate_install` (L30)
+- `normalized` (L18) — A game id with only its letters and digits, upper case, for comparing.
+- `target_matches` (L21) — Whether a pack folder is for this game: texture-pack.toml's game_ids, or the folder's name.
+- `gpu_hd_textures_validate_install` (L30) — Finds the pack folder, checks the game, one pack, no links, every image name, scale and size; writes the resolved folder and "Installed - N validated images" or why not.
 
 ### runtime/src/timers.c
 

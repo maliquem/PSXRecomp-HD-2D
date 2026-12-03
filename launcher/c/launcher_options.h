@@ -35,6 +35,7 @@ enum {
     LO_WHY_CURVE,       /* needs the CRT's Curve on */
     LO_WHY_GI,          /* needs Global Illumination */
     LO_WHY_FILTER,      /* needs a texture filter other than Nearest */
+    LO_WHY_SUN,         /* needs the Sun on (WA2's sunlight) */
 };
 
 /* The tabs, in order; key: a stable name ("display", "graphics"...) for the

@@ -118,6 +118,7 @@ fn need_text(t: &Text, why: Why) -> &'static str {
         Why::Curve => t.need_curve,
         Why::Gi => t.need_gi,
         Why::Filter => t.need_filter,
+        Why::Sun => t.need_sun,
     }
 }
 
@@ -129,6 +130,7 @@ fn why_text(t: &Text, why: Why) -> &'static str {
         Why::Curve => t.why_curve,
         Why::Gi => t.why_gi,
         Why::Filter => t.why_filter,
+        Why::Sun => t.why_sun,
     }
 }
 

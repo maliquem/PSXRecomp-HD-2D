@@ -7,6 +7,7 @@
  * apply. See psx_keybinds.h for the API contract and the PSX pad-word bit layout.
  */
 #include "psx_keybinds.h"   /* pulls in psx_sdl.h (SDL2/SDL3 shim) */
+#include "replace_file.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -245,21 +246,6 @@ static void write_player_section(FILE *f, const char *section,
     fprintf(f, "\n");
 }
 
-/* Puts the written, closed tmp in place of path in one step, so a crash or a
- * full disk mid-write leaves the old file whole. A scanner or the launcher
- * reading path holds it for a moment: tried again for up to ~200 ms. */
-static int replace_file(const char *tmp, const char *path) {
-#ifdef _WIN32
-    for (int i = 0;; i++) {
-        if (MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
-        DWORD e = GetLastError();
-        if (i == 10 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return 0;
-        Sleep(20);
-    }
-#else
-    return rename(tmp, path) == 0;
-#endif
-}
 
 /* 1 written; 0 when the file could not be written (the old one is kept). */
 static int write_ini(const char *path) {
@@ -291,7 +277,7 @@ static int write_ini(const char *path) {
         write_player_section(f, section, &s_binds.player[p],
                              &s_alt_binds.player[p]);
     }
-    const int ok = !ferror(f) & (fclose(f) == 0) && replace_file(tmp, path);
+    const int ok = !ferror(f) & (fclose(f) == 0) && psx_replace_file(tmp, path);
     if (!ok) { remove(tmp); return 0; }
     printf("[Keybinds] Wrote %s\n", path);
     return 1;

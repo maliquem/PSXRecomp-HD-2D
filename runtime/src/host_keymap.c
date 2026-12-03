@@ -15,6 +15,7 @@
 #include <windows.h>
 #endif
 #include "psx_sdl.h"
+#include "replace_file.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -351,21 +352,6 @@ static void action_value(const HostKeyAction *a, char *out, size_t cap) {
     if (!out[0]) snprintf(out, cap, "None");
 }
 
-/* Puts the written, closed tmp in place of path in one step, so a crash or a
- * full disk mid-write leaves the old file whole. A scanner or the launcher
- * reading path holds it for a moment: tried again for up to ~200 ms. */
-static int replace_file(const char *tmp, const char *path) {
-#ifdef _WIN32
-    for (int i = 0;; i++) {
-        if (MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
-        DWORD e = GetLastError();
-        if (i == 10 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return 0;
-        Sleep(20);
-    }
-#else
-    return rename(tmp, path) == 0;
-#endif
-}
 
 int host_keymap_save(const char *config_ini_path) {
     if (!config_ini_path || !config_ini_path[0]) return 0;
@@ -416,7 +402,7 @@ int host_keymap_save(const char *config_ini_path) {
         action_value(&s_actions[i], value, sizeof value);
         fprintf(f, "%s = %s\n", k_action_key[i], value);
     }
-    const int ok = !ferror(f) & (fclose(f) == 0) && replace_file(tmp, config_ini_path);
+    const int ok = !ferror(f) & (fclose(f) == 0) && psx_replace_file(tmp, config_ini_path);
     if (!ok) remove(tmp);
     return ok;
 }

@@ -51,11 +51,17 @@ int lo_option_flags(int o) {
     return (p->flags & FM2_OPT_SLIDER ? LO_SLIDER : 0) | (p->flags & FM2_OPT_PROFILE ? LO_PROFILE : 0) |
            (p->flags & FM2_OPT_HOST ? LO_HOST : 0) | (p->flags & FM2_OPT_SOON ? LO_SOON : 0);
 }
+/* As the game's menu greys a row (fm2_gfx_menu.c). */
 int lo_option_why(int o) {
     const Fm2Option *p = opt(o);
-    if (!p || !(p->flags & FM2_OPT_UNDER_CRT)) return LO_WHY_NONE;
-    if (s_g.v[FM2_O_CRT] == 0) return LO_WHY_CRT;
-    return fm2_crt_uses(s_g.v[FM2_O_CRT], o) ? LO_WHY_NONE : LO_WHY_CRT_LACKS;
+    if (!p) return LO_WHY_NONE;
+    if (p->flags & FM2_OPT_UNDER_CRT) {
+        if (s_g.v[FM2_O_CRT] == 0) return LO_WHY_CRT;
+        if (!fm2_crt_uses(s_g.v[FM2_O_CRT], o)) return LO_WHY_CRT_LACKS;
+        return o == FM2_O_CRT_CURVATURE && !s_g.v[FM2_O_CRT_CURVE] ? LO_WHY_CURVE : LO_WHY_NONE;
+    }
+    if ((o == FM2_O_TEX_EDGE && !s_g.v[FM2_O_TEX]) || (o == FM2_O_SPR_EDGE && !s_g.v[FM2_O_SPR])) return LO_WHY_FILTER;
+    return LO_WHY_NONE;
 }
 
 int lo_get(int o) { return opt(o) ? s_g.v[o] : 0; }
@@ -99,7 +105,13 @@ const char *lo_profile_help(int p) { return p >= 0 && p < FM2_PROFILE_COUNT ? fm
 int lo_profile_now(void) { return fm2_profile_now(&s_g); }
 void lo_profile_set(int p) { fm2_profile_set(&s_g, p); }
 int lo_profile_for_gpu(void) { return 0; }
-int lo_option_needs(int o) { return opt(o) && (opt(o)->flags & FM2_OPT_UNDER_CRT) ? 1 << LO_WHY_CRT_LACKS : 0; }
+int lo_option_needs(int o) {
+    if (!opt(o)) return 0;
+    int n = opt(o)->flags & FM2_OPT_UNDER_CRT ? 1 << LO_WHY_CRT_LACKS : 0;
+    if (o == FM2_O_CRT_CURVATURE) n |= 1 << LO_WHY_CURVE;
+    if (o == FM2_O_TEX_EDGE || o == FM2_O_SPR_EDGE) n |= 1 << LO_WHY_FILTER;
+    return n;
+}
 int lo_option_off_value(int o) { (void)o; return -1; }
 
 /* No Visual row in this game. */

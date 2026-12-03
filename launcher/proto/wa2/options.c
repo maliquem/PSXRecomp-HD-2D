@@ -48,12 +48,22 @@ int lo_option_flags(int o) {
     return (p->flags & WA2_OPT_SLIDER ? LO_SLIDER : 0) | (p->flags & WA2_OPT_PROFILE ? LO_PROFILE : 0) |
            (p->flags & WA2_OPT_HOST ? LO_HOST : 0) | (p->flags & WA2_OPT_SOON ? LO_SOON : 0);
 }
+/* As the game's menu greys a row (wa2_gfx_menu.c). */
 int lo_option_why(int o) {
     const Wa2Option *p = opt(o);
-    if (!p || !(p->flags & WA2_OPT_UNDER_CRT)) return LO_WHY_NONE;
-    if (s_g.v[WA2_O_CRT] == 0) return LO_WHY_CRT;
-    return wa2_crt_uses(s_g.v[WA2_O_CRT], o) ? LO_WHY_NONE : LO_WHY_CRT_LACKS;
+    if (!p) return LO_WHY_NONE;
+    if (p->flags & WA2_OPT_UNDER_CRT) {
+        if (s_g.v[WA2_O_CRT] == 0) return LO_WHY_CRT;
+        if (!wa2_crt_uses(s_g.v[WA2_O_CRT], o)) return LO_WHY_CRT_LACKS;
+        return o == WA2_O_CRT_CURVATURE && !s_g.v[WA2_O_CRT_CURVE] ? LO_WHY_CURVE : LO_WHY_NONE;
+    }
+    if ((o == WA2_O_TEX_EDGE && !s_g.v[WA2_O_TEX]) || (o == WA2_O_SPR_EDGE && !s_g.v[WA2_O_SPR])) return LO_WHY_FILTER;
+    if ((o == WA2_O_SPRITES || o == WA2_O_NOSHADE) && !s_g.v[WA2_O_SUN]) return LO_WHY_SUN;
+    return LO_WHY_NONE;
 }
+
+/* The framework's scale (1..) as a Resolution value, until the player picks one. */
+static int res_of(int ss) { return ss > 8 ? 7 : ss - 1; }
 
 int lo_get(int o) { return opt(o) ? s_g.v[o] : 0; }
 void lo_set(int o, int v) { wa2_graphics_set(&s_g, o, v); }
@@ -61,8 +71,7 @@ void lo_set(int o, int v) { wa2_graphics_set(&s_g, o, v); }
 void lo_defaults(int ss, int window_width) {
     (void)window_width;   /* the window rows are settings.toml's */
     wa2_graphics_defaults(&s_g);
-    /* Resolution is the framework's until the player picks one: its scale */
-    if (ss > 0) s_g.v[WA2_O_RES] = ss > 8 ? 7 : ss - 1;
+    if (ss > 0) s_g.v[WA2_O_RES] = res_of(ss);
 }
 
 /* Not chosen again: a framework row leaves the file (the framework's value). */
@@ -71,7 +80,7 @@ void lo_reset(int o, int ss, int window_width) {
     if (!opt(o)) return;
     s_g.v[o] = wa2_option[o].def;
     s_g.set[o] = 0;
-    if (o == WA2_O_RES && ss > 0) s_g.v[o] = ss > 8 ? 7 : ss - 1;
+    if (o == WA2_O_RES && ss > 0) s_g.v[o] = res_of(ss);
 }
 
 int lo_load(int ss, int window_width) {
@@ -79,7 +88,7 @@ int lo_load(int ss, int window_width) {
     const int exists = f != NULL;
     if (f) fclose(f);
     wa2_graphics_load(&s_g);
-    if (!s_g.set[WA2_O_RES] && ss > 0) s_g.v[WA2_O_RES] = ss > 8 ? 7 : ss - 1;
+    if (!s_g.set[WA2_O_RES] && ss > 0) s_g.v[WA2_O_RES] = res_of(ss);
     (void)window_width;
     return exists;
 }
@@ -92,7 +101,14 @@ const char *lo_profile_help(int p) { return p >= 0 && p < WA2_PROFILE_COUNT ? wa
 int lo_profile_now(void) { return wa2_profile_now(&s_g); }
 void lo_profile_set(int p) { wa2_profile_set(&s_g, p); }
 int lo_profile_for_gpu(void) { return 0; }
-int lo_option_needs(int o) { return opt(o) && (opt(o)->flags & WA2_OPT_UNDER_CRT) ? 1 << LO_WHY_CRT_LACKS : 0; }
+int lo_option_needs(int o) {
+    if (!opt(o)) return 0;
+    int n = opt(o)->flags & WA2_OPT_UNDER_CRT ? 1 << LO_WHY_CRT_LACKS : 0;
+    if (o == WA2_O_CRT_CURVATURE) n |= 1 << LO_WHY_CURVE;
+    if (o == WA2_O_TEX_EDGE || o == WA2_O_SPR_EDGE) n |= 1 << LO_WHY_FILTER;
+    if (o == WA2_O_SPRITES || o == WA2_O_NOSHADE) n |= 1 << LO_WHY_SUN;
+    return n;
+}
 int lo_option_off_value(int o) { (void)o; return -1; }
 
 /* No Visual row in this game. */

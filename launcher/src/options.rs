@@ -72,10 +72,11 @@ pub enum Why {
     Curve,
     Gi,
     Filter,
+    Sun,
 }
 
 /// LO_WHY_* 1.. in order.
-const WHYS: [Why; 6] = [Why::Fix3d, Why::Crt, Why::CrtLacks, Why::Curve, Why::Gi, Why::Filter];
+const WHYS: [Why; 7] = [Why::Fix3d, Why::Crt, Why::CrtLacks, Why::Curve, Why::Gi, Why::Filter, Why::Sun];
 
 /// What lo_load found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

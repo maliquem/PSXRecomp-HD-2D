@@ -3,6 +3,7 @@
 #include "dirty_ram_interp.h"
 #include "code_provider.h"
 #include "crc32.h"
+#include "replace_file.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -122,16 +123,6 @@ static int sync_file(FILE *f)
     return _commit(_fileno(f)) == 0;
 #else
     return fsync(fileno(f)) == 0;
-#endif
-}
-
-static int atomic_replace_file(const char *tmp_path, const char *path)
-{
-#ifdef _WIN32
-    return MoveFileExA(tmp_path, path,
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-#else
-    return rename(tmp_path, path) == 0;
 #endif
 }
 
@@ -595,7 +586,7 @@ static int copy_file_atomic(const char *src_path, const char *dst_path)
     fclose(src);
     if (ok) ok = sync_file(dst);
     if (fclose(dst) != 0) ok = 0;
-    if (!ok || !atomic_replace_file(tmp_path, dst_path)) {
+    if (!ok || !psx_replace_file(tmp_path, dst_path)) {
         remove(tmp_path);
         return 0;
     }
@@ -787,7 +778,7 @@ static uint64_t capture_commit_temp(const char *temp_path, const char *reason,
         snprintf(contribution_tmp, sizeof(contribution_tmp), "%s.%lu.%llu.tmp",
                  contribution, CAPTURE_PID(), (unsigned long long)sequence);
         if (capture_copy_file(temp_path, contribution_tmp) &&
-            atomic_replace_file(contribution_tmp, contribution)) {
+            psx_replace_file(contribution_tmp, contribution)) {
             history_ok = 1;
         } else {
             remove(contribution_tmp);
@@ -800,7 +791,7 @@ static uint64_t capture_commit_temp(const char *temp_path, const char *reason,
      * allowed to replace the compatibility/latest path. Immutable history is
      * authoritative for additivity and is never discarded by this ordering. */
     if (sequence >= s_latest_commit_seq) {
-        base_ok = atomic_replace_file(temp_path, s_capture_path);
+        base_ok = psx_replace_file(temp_path, s_capture_path);
         if (base_ok) s_latest_commit_seq = sequence;
         else {
             remove(temp_path);

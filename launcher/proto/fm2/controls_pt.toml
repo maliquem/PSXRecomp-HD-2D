@@ -22,7 +22,8 @@ same = ["START", "SELECT", "L1", "R1", "L2", "R2", "L3", "R3", "L1 / R1", "L2 / 
 "The game's L2 and R2." = "L2 e R2 do jogo."
 "Right stick Left/Right" = "Analógico dir. Esq./Dir."
 "The same as L1 and R1." = "O mesmo que L1 e R1."
-"Shortcuts: L2 held +" = "Atalhos: L2 pressionado +"
+"Shortcut" = "Atalho"
+"Pick a shortcut button first" = "Escolha antes o botão de atalhos"
 "Shortcut button" = "Botão de atalhos"
 "Held: the face buttons and the D-pad are shortcuts." = "Segurado: os botões de ação e o Direcional viram atalhos."
 "Off" = "Desligado"
@@ -49,3 +50,7 @@ same = ["START", "SELECT", "L1", "R1", "L2", "R2", "L3", "R3", "L1 / R1", "L2 / 
 "Fullscreen" = "Tela cheia"
 "FPS Readout" = "Medidor de FPS"
 "Bug Report" = "Relatar bug"
+
+# Texts made with the shortcut button chosen (SELECT, L2, L3, R3 or Off).
+[templates]
+"Shortcuts: {} held +" = "Atalhos: {} pressionado +"
