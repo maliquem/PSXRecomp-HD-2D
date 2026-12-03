@@ -58,7 +58,7 @@ pub fn progress_bar(p: &Palette, part: f32) -> Div {
 fn tone(check: &DiscCheck, p: &Palette) -> Hsla {
     match check.status {
         Status::Ok => p.success,
-        Status::None => p.muted,
+        Status::None | Status::Unread => p.muted,
         Status::WrongGame | Status::NeedsPatch | Status::OtherRelease => p.warning,
         _ => p.danger,
     }
@@ -73,6 +73,7 @@ impl LauncherView {
         }
         match check.status {
             Status::NeedsPatch | Status::OtherRelease => fill(t.disc_other_release, &[("serial", &check.serial)]),
+            Status::Unread => t.disc_checking.into(),
             Status::None => t.disc_waiting.into(),
             Status::Missing => t.disc_missing.into(),
             Status::BadImage => fill(t.disc_bad, &[("detail", &check.detail)]),
@@ -219,8 +220,8 @@ impl LauncherView {
                 let discs = self.flow.player.discs.iter().enumerate().map(|(slot, d)| {
                     let path = Some(d.cue.display().to_string()).filter(|s| !s.is_empty());
                     let row = self.file_row(p, Act::Disc(slot), self.disc_label(slot), path, t.no_disc, move |view, f, cx| view.disc_chosen(slot, f, cx), cx);
-                    let tone = if self.disc.checking == Some(slot) { p.muted } else { tone(&d.check, p) };
-                    let patch = (d.check.status == Status::NeedsPatch && self.disc.checking != Some(slot)).then(|| {
+                    let tone = if self.disc.checking.contains(&slot) { p.muted } else { tone(&d.check, p) };
+                    let patch = (d.check.status == Status::NeedsPatch && !self.disc.checking.contains(&slot)).then(|| {
                         let chosen = self.disc.patch.as_ref().filter(|c| c.0 == slot);
                         let path = chosen.map(|c| c.1.display().to_string());
                         let file = self.disc_patch(slot).map_or(String::new(), |p| p.file.clone());

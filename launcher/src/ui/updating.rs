@@ -306,6 +306,7 @@ impl LauncherView {
                     // this launcher goes on over the new files: the menu builds before it plays
                     view.upd.release = None;
                     view.flow.player.load(&view.game);
+                    view.read_unread_discs(cx);
                     view.flow.install_step = view.flow.player.needs_install(&view.game);
                     view.rescan_states();
                     view.flow.modal = Some(Modal::Message { title: view.text().update_title, text: view.text().update_reopen.into() });

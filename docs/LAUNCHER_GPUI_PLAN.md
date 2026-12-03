@@ -1,6 +1,6 @@
 # Plano: launcher único em Rust + GPUI
 
-Status (2026-12-02): etapas 1 a 8 feitas; 8 (FM2 aceita os dois discos) entregue em ramos, sem junção: comum `claude/fm2-dois-discos-1ef3f9`, FM2 `feature/fm2-dois-discos`. Próximo passo: ela testa a build do FM2 e decide a junção.
+Status (2026-12-02): etapas 1 a 8 feitas; 8 (FM2 aceita os dois discos) entregue em ramos, sem junção: comum `claude/fm2-dois-discos-1ef3f9`, FM2 `feature/fm2-dois-discos`, BoF4 `docs/guia-disco-patch` (só a linha do guia). Próximo passo: ela testa a build do FM2 e decide a junção.
 
 Uma base de código só, com o mesmo comportamento e as mesmas telas, de onde
 cada jogo monta e entrega o seu próprio exe de launcher, com nome, ícone,
@@ -580,6 +580,12 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
      arrastar (arrastar vale também no campo do disco), janela "Montando o disco do jogo" com
      barra e Parar, erros no idioma; Configurações › Jogo leva ao passo Disco quando falta o
      patch. Desinstalar apaga a imagem. `--state 41`-`48`; `--selftest mount CUE PATCH`.
+   - Disco salvo que ainda não foi lido (sem `cue_ok` que bata) fica `Unread` e é lido depois que
+     a janela abre; o que a abertura faz (setup, rebuild, Play) espera essa leitura.
+   - Testado: `cargo test` com os três protos; `--selftest mount` com o disco e o patch reais
+     (imagem com o MD5 certo em 2 s); `--selftest disc`: japonês 5, traduzido 4, imagem alterada
+     6; launcher do FM2 montado pelo `psxrecomp_add_launcher`; fotos `--state 41`-`48` em en/pt
+     conferidas pelo `fotos-teste` (`K:\src\fm2-dois-discos\fotos-disco`).
 
 ---
 

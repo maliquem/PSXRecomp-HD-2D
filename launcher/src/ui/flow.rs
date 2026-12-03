@@ -884,6 +884,7 @@ impl LauncherView {
         }
         self.flow.launching = false;
         self.flow.player.load(&self.game);
+        self.read_unread_discs(cx);
         // the game may have changed its Icons choice, which the hints follow
         let udir = self.flow.player.udir.clone();
         self.settings.load_controls(&udir);
@@ -975,6 +976,24 @@ impl LauncherView {
             // the entry in Installed apps follows the version that runs
             let _ = userdata::register_app(&self.game, &p.game_dir, version(), None, None);
         }
+        // an image not known yet is read first, off the window's thread
+        if self.read_unread_discs(cx) {
+            self.disc.resume = Some(play);
+        } else {
+            self.start_with_discs(play, cx);
+        }
+        self.rescan_states();
+        // not for a --uninstall or --install run, and not over the first setup
+        // a test run asks only the --update-api server, and downloads nothing
+        let ask = self.offers_update() && (!self.flow.player.dry_run || self.upd.api.is_some());
+        if ask && self.screen != Screen::Setup && !self.flow.launching {
+            self.check_start(false, cx);
+        }
+    }
+
+    /// The start that depends on the discs: the setup, a pending rebuild, Play.
+    pub(super) fn start_with_discs(&mut self, play: bool, cx: &mut Context<Self>) {
+        let p = &self.flow.player;
         if !p.setup_done() {
             self.open_setup(Step::Disc);
         } else if p.rebuild.is_some() && p.disc_ok() && self.flow.install_step {
@@ -985,13 +1004,6 @@ impl LauncherView {
             self.restamp_start(false, cx);
         } else if play && p.disc_ok() {
             self.launch(cx);
-        }
-        self.rescan_states();
-        // not for a --uninstall or --install run, and not over the first setup
-        // a test run asks only the --update-api server, and downloads nothing
-        let ask = self.offers_update() && (!self.flow.player.dry_run || self.upd.api.is_some());
-        if ask && self.screen != Screen::Setup && !self.flow.launching {
-            self.check_start(false, cx);
         }
     }
 

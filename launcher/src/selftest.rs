@@ -47,7 +47,7 @@ pub fn run(game: &GameConfig, what: &str, arg: Option<&str>, arg2: Option<&str>,
             let mut d = disc::check_disc(cue, &serials);
             if d.status == disc::Status::Ok {
                 // the release, for a disc with a [[disc]] patch
-                d = crate::player::check_slot(game, cue, d.disc - 1, "").0;
+                d = crate::player::check_slot(game, cue, d.disc - 1, "", true).0;
             }
             println!("{}", d.line());
             (d.status != disc::Status::Ok) as i32
@@ -111,7 +111,7 @@ fn selftest_mount(game: &GameConfig, cue: Option<&str>, patch: Option<&str>, dir
         println!("this game has no [[disc]] patch");
         return 2;
     };
-    let (check, _) = crate::player::check_slot(game, cue, 0, "");
+    let (check, _) = crate::player::check_slot(game, cue, 0, "", true);
     println!("source {}", check.line());
     if check.status != disc::Status::NeedsPatch {
         return 1;
@@ -120,7 +120,7 @@ fn selftest_mount(game: &GameConfig, cue: Option<&str>, patch: Option<&str>, dir
     let started = std::time::Instant::now();
     match crate::discpatch::mount(cue, patch, dir, p, &crate::hacks::Progress::default()) {
         Ok((image, _)) => {
-            let (d, stamp) = crate::player::check_slot(game, &image, 0, "");
+            let (d, stamp) = crate::player::check_slot(game, &image, 0, "", true);
             println!("image={} seconds={} {} read={}", image.display(), started.elapsed().as_secs(), d.line(), !stamp.is_empty() as i32);
             (d.status != disc::Status::Ok) as i32
         }

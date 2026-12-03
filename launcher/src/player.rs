@@ -52,6 +52,10 @@ impl Player {
         let udir = udir.unwrap_or_else(|| game_dir.to_path_buf());
         if !dry_run {
             let _ = std::fs::create_dir_all(&udir);
+            // an image left half made when the launcher was closed while making it
+            for p in game.disc.iter().filter_map(|d| d.patch.as_ref()) {
+                let _ = std::fs::remove_file(discpatch::image_dir(game_dir).join(format!("{}.bin.part", p.image)));
+            }
         }
         let mut p = Player {
             game_dir: game_dir.to_path_buf(),
@@ -80,7 +84,8 @@ impl Player {
                 cue = files::disc_path_load(&self.udir).filter(|c| !crate::hacks::is_copy(c)).unwrap_or_default();
             }
             let known = self.known(slot);
-            let (check, stamp) = check_slot(game, &cue, slot, &known);
+            // an image not known yet is read after the window opens (startup)
+            let (check, stamp) = check_slot(game, &cue, slot, &known, false);
             if !stamp.is_empty() && stamp != known {
                 self.ini.set("disc", &known_key(slot), &stamp);
                 read_now = true;
@@ -139,7 +144,7 @@ impl Player {
 
     /// Checks `cue` for this slot and keeps it (set_checked).
     pub fn set_disc(&mut self, game: &GameConfig, slot: usize, cue: &Path) {
-        let (check, stamp) = check_slot(game, cue, slot, &self.known(slot));
+        let (check, stamp) = check_slot(game, cue, slot, &self.known(slot), true);
         self.set_checked(game, slot, cue, check, &stamp);
     }
 
@@ -183,9 +188,10 @@ fn known_key(slot: usize) -> String {
 
 /// The disc in a slot: one of the game's discs with another number is the
 /// wrong one here; with a [[disc]] patch, only the game's release is right
-/// (`known`: the stamp of the image found right before, not read again).
+/// (`known`: the stamp of the image found right before, not read again;
+/// without `read`, another image of its size is left Unread).
 /// Returns the check and, for that image, its stamp.
-pub fn check_slot(game: &GameConfig, cue: &Path, slot: usize, known: &str) -> (DiscCheck, String) {
+pub fn check_slot(game: &GameConfig, cue: &Path, slot: usize, known: &str, read: bool) -> (DiscCheck, String) {
     let serials: Vec<String> = game.disc.iter().map(|d| d.serial.clone()).collect();
     let mut d = disc::check_disc(cue, &serials);
     if d.status == Status::Ok && d.disc != slot + 1 {
@@ -193,8 +199,9 @@ pub fn check_slot(game: &GameConfig, cue: &Path, slot: usize, known: &str) -> (D
     }
     let mut stamp = String::new();
     if let (Status::Ok, Some(p)) = (d.status, &game.disc[slot].patch) {
-        match discpatch::release(cue, p, known) {
+        match discpatch::release(cue, p, known, read) {
             Release::Image(s) => stamp = s,
+            Release::Unread => d.status = Status::Unread,
             Release::Source => d.status = Status::NeedsPatch,
             Release::Other => d.status = Status::OtherRelease,
         }

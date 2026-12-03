@@ -7,7 +7,10 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
+    /// Reading the patch, the source or the target made.
     Io,
+    /// Writing the target.
+    Write,
     NotVcdiff,
     Unsupported(&'static str),
     Corrupt(&'static str),
@@ -264,7 +267,7 @@ where
         if sum.is_some_and(|s| s != adler32(&t)) {
             return Err(Error::Checksum);
         }
-        out.write_all(&t)?;
+        out.write_all(&t).map_err(|_| Error::Write)?;
         written += tlen;
         if !progress(written) {
             return Err(Error::Cancelled);
@@ -274,11 +277,12 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn int(v: u64) -> Vec<u8> {
+    /// A VCDIFF number, as an encoder writes it.
+    pub(crate) fn int(v: u64) -> Vec<u8> {
         let mut out = vec![(v & 0x7f) as u8];
         let mut v = v >> 7;
         while v != 0 {

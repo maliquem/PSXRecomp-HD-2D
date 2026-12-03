@@ -21,8 +21,10 @@ use std::time::Duration;
 
 #[derive(Default)]
 pub struct DiscState {
-    /// The slot whose disc is being read.
-    pub checking: Option<usize>,
+    /// The slots whose disc is being read.
+    pub checking: Vec<usize>,
+    /// What the launcher does on opening waits for these reads (Play or not).
+    pub resume: Option<bool>,
     /// The patch chosen for a slot, and whether it is the right file.
     pub patch: Option<(usize, PathBuf, bool)>,
     /// The image being made.
@@ -37,20 +39,30 @@ impl LauncherView {
     /// A .cue picked or dropped for a slot: read off the window's thread (an
     /// image is read whole), then kept when it is right.
     pub(super) fn disc_chosen(&mut self, slot: usize, cue: PathBuf, cx: &mut Context<Self>) {
-        self.disc.checking = Some(slot);
+        if !self.disc.checking.contains(&slot) {
+            self.disc.checking.push(slot);
+        }
         self.disc.patch = None;
         let (game, known) = (self.game.clone(), self.flow.player.known(slot));
         let check = cx.background_spawn({
             let cue = cue.clone();
-            async move { player::check_slot(&game, &cue, slot, &known) }
+            async move { player::check_slot(&game, &cue, slot, &known, true) }
         });
         cx.spawn(async move |this, cx| {
             let (check, stamp) = check.await;
             let _ = this.update(cx, |view, cx| {
-                view.disc.checking = None;
+                view.disc.checking.retain(|&s| s != slot);
                 let ok = check.status == Status::Ok;
                 let needs_patch = check.status == Status::NeedsPatch;
                 view.flow.player.set_checked(&view.game, slot, &cue, check, &stamp);
+                if view.disc.checking.is_empty() {
+                    if let Some(play) = view.disc.resume.take() {
+                        view.start_with_discs(play, cx);
+                        view.build_menu();
+                        cx.notify();
+                        return;
+                    }
+                }
                 if ok {
                     let toast = fill(view.text().disc_toast, &[("label", &view.disc_label(slot))]);
                     view.show_toast(toast, cx);
@@ -67,6 +79,17 @@ impl LauncherView {
             });
         })
         .detach();
+    }
+
+    /// The discs Player::load left Unread (an image not known yet), read now;
+    /// false when there are none.
+    pub(super) fn read_unread_discs(&mut self, cx: &mut Context<Self>) -> bool {
+        let unread: Vec<(usize, PathBuf)> =
+            self.flow.player.discs.iter().enumerate().filter(|(_, d)| d.check.status == Status::Unread).map(|(s, d)| (s, d.cue.clone())).collect();
+        for (slot, cue) in &unread {
+            self.disc_chosen(*slot, cue.clone(), cx);
+        }
+        !unread.is_empty()
     }
 
     pub(super) fn pick_patch(&mut self, slot: usize, cx: &mut Context<Self>) {
@@ -120,6 +143,10 @@ impl LauncherView {
 
     fn mount_start(&mut self, slot: usize, patch: PathBuf, cx: &mut Context<Self>) {
         let Some(p) = self.disc_patch(slot).cloned() else { return };
+        // two patches dropped one after the other: one image at a time
+        if self.disc.mounting.is_some() {
+            return;
+        }
         let prog = Arc::new(Progress::default());
         self.disc.mounting = Some(prog.clone());
         self.flow.modal = Some(Modal::Mounting);
@@ -151,7 +178,7 @@ impl LauncherView {
         let why = match result {
             Ok((cue, stamp)) => {
                 self.disc.patch = None;
-                let (check, _) = player::check_slot(&self.game, &cue, slot, &stamp);
+                let (check, _) = player::check_slot(&self.game, &cue, slot, &stamp, true);
                 self.flow.player.set_checked(&self.game, slot, &cue, check, &stamp);
                 self.show_toast(t.mount_done, cx);
                 self.focus_act(Act::Next);
@@ -201,7 +228,7 @@ impl LauncherView {
     /// The disc's line when the patch is about: being read, or what is missing.
     pub(super) fn disc_patch_line(&self, check: &DiscCheck, slot: usize) -> Option<String> {
         let t = self.text();
-        if self.disc.checking == Some(slot) {
+        if self.disc.checking.contains(&slot) {
             return Some(t.disc_checking.into());
         }
         let p = self.disc_patch(slot)?;
@@ -304,7 +331,7 @@ impl LauncherView {
                 let why = self.mount_reason(&MountError::NotSource, 0);
                 self.flow.modal = Some(Modal::Message { title: t.mount_title, text: fill(t.mount_failed, &[("why", &why)]).into() });
             }
-            48 => self.disc.checking = Some(0),
+            48 => self.disc.checking = vec![0],
             _ => {}
         }
     }

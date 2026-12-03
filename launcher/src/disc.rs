@@ -19,6 +19,8 @@ pub enum Status {
     NeedsPatch = 5,
     /// Its serial, in a release the game does not take.
     OtherRelease = 6,
+    /// Its serial, of the size of the game's release, not read yet (read off the window's thread).
+    Unread = 7,
 }
 
 #[derive(Clone, Debug)]

@@ -63,24 +63,34 @@ fn md5_file(path: &Path, prog: Option<&Progress>) -> Option<String> {
 pub enum Release {
     /// The game's own; its stamp, to skip reading it again.
     Image(String),
+    /// Of the image's size but not read (asked not to read it).
+    Unread,
     /// The one the patch applies to (by size: its MD5 is read when the patch is).
     Source,
     Other,
 }
 
 /// Which release this disc of the right serial is; `known` is the stamp of the
-/// image found right before.
-pub fn release(cue: &Path, p: &DiscPatch, known: &str) -> Release {
+/// image found right before. Without `read`, an image not known is Unread.
+pub fn release(cue: &Path, p: &DiscPatch, known: &str, read: bool) -> Release {
     let Some(bin) = track_file(cue) else { return Release::Other };
     let size = std::fs::metadata(&bin).map_or(0, |m| m.len());
     if size == p.source_size {
         return Release::Source;
     }
-    let st = stamp(&bin);
-    if size == p.image_size && (st == known || md5_file(&bin, None).as_deref() == Some(p.image_md5.as_str())) {
-        return Release::Image(st);
+    if size != p.image_size {
+        return Release::Other;
     }
-    Release::Other
+    let st = stamp(&bin);
+    if st == known {
+        Release::Image(st)
+    } else if !read {
+        Release::Unread
+    } else if md5_file(&bin, None).as_deref() == Some(p.image_md5.as_str()) {
+        Release::Image(st)
+    } else {
+        Release::Other
+    }
 }
 
 /// The patch file is the one the game asks for.
@@ -136,7 +146,8 @@ pub fn mount(source_cue: &Path, patch: &Path, game_dir: &Path, p: &DiscPatch, pr
         match vcdiff::apply(&mut patch_in, &mut source, &mut out, &mut tick) {
             Ok(_) => {}
             Err(vcdiff::Error::Cancelled) => return Err(MountError::Cancelled),
-            Err(vcdiff::Error::Io) => return Err(write_err()),
+            Err(vcdiff::Error::Write) => return Err(write_err()),
+            Err(vcdiff::Error::Io) => return Err(MountError::Read),
             Err(_) => return Err(MountError::BadPatch),
         }
         out.sync_all().map_err(|_| write_err())?;
@@ -153,7 +164,7 @@ pub fn mount(source_cue: &Path, patch: &Path, game_dir: &Path, p: &DiscPatch, pr
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    let _ = std::fs::remove_file(&bin);
+    // replaces the old image only once the new one is whole
     std::fs::rename(&part, &bin).map_err(|_| write_err())?;
     // the disc's own .cue, naming the new .bin
     let cue_text = std::fs::read_to_string(source_cue).map_err(|_| MountError::Read)?;
@@ -189,15 +200,7 @@ mod tests {
         std::fs::write(&src_cue, "FILE \"jp.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n").unwrap();
         // VCDIFF: COPY the whole source, then RUN 2352 sevens
         let mut patch = vec![0xd6, 0xc3, 0xc4, 0, 0];
-        let int = |v: u64| -> Vec<u8> {
-            let mut out = vec![(v & 0x7f) as u8];
-            let mut v = v >> 7;
-            while v != 0 {
-                out.insert(0, (v & 0x7f) as u8 | 0x80);
-                v >>= 7;
-            }
-            out
-        };
+        let int = crate::vcdiff::tests::int;
         let (inst, addr) = ([&[19u8][..], &int(4704), &[0], &int(2352)].concat(), [0u8]);
         let mut body = int(image.len() as u64);
         body.push(0);
@@ -217,22 +220,23 @@ mod tests {
             image_size: 7056,
             image_md5: md5_hex(&image),
         };
-        assert_eq!(release(&src_cue, &p, ""), Release::Source);
+        assert_eq!(release(&src_cue, &p, "", true), Release::Source);
         assert!(patch_ok(&dir.join("p.xdelta"), &p) && !patch_ok(&src_cue, &p));
         let game = dir.join("game");
         let (cue, st) = mount(&src_cue, &dir.join("p.xdelta"), &game, &p, &Progress::default()).unwrap();
         assert_eq!(cue, image_cue(&game, &p));
         assert_eq!(std::fs::read(image_dir(&game).join("Game (patched).bin")).unwrap(), image);
         assert!(std::fs::read_to_string(&cue).unwrap().starts_with("FILE \"Game (patched).bin\" BINARY\r\n  TRACK 01 MODE2/2352"));
-        assert_eq!(release(&cue, &p, ""), Release::Image(st.clone()));
-        assert_eq!(release(&cue, &p, &st), Release::Image(st));
+        assert_eq!(release(&cue, &p, "", false), Release::Unread);
+        assert_eq!(release(&cue, &p, "", true), Release::Image(st.clone()));
+        assert_eq!(release(&cue, &p, &st, false), Release::Image(st));
         // another disc of the source's size is refused while reading it, and leaves nothing
         let mut q = p.clone();
         q.source_md5 = md5_hex(b"other");
         assert_eq!(mount(&src_cue, &dir.join("p.xdelta"), &dir.join("g2"), &q, &Progress::default()), Err(MountError::NotSource));
         // an image of the right size with other data is another release
         std::fs::write(image_dir(&game).join("Game (patched).bin"), vec![0u8; 7056]).unwrap();
-        assert_eq!(release(&cue, &p, ""), Release::Other);
+        assert_eq!(release(&cue, &p, "", true), Release::Other);
         let stop = Progress::default();
         stop.cancel.store(true, Ordering::Relaxed);
         assert_eq!(mount(&src_cue, &dir.join("p.xdelta"), &game, &p, &stop), Err(MountError::Cancelled));
