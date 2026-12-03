@@ -222,6 +222,8 @@ pub struct Flow {
     pub uninstall_cli: bool,
     /// None while it is being counted.
     pub installed_size: Option<u64>,
+    /// Frames left in which the focused row is scrolled into view again (follow).
+    pub follow_frames: u8,
 }
 
 impl Flow {
@@ -241,6 +243,7 @@ impl Flow {
             quit_after_install: false,
             uninstall_cli: false,
             installed_size: None,
+            follow_frames: 0,
         }
     }
 }
@@ -399,14 +402,25 @@ impl LauncherView {
             Nav::Back => self.flow_back(cx),
             _ => {}
         }
-        if self.screen == Screen::Achievements && windowed {
-            self.ra_follow();
+        if windowed {
+            self.follow();
+            // the help under the rows changes with the focus, and a scroll goes by
+            // what the last frame measured: again in the next two frames
+            self.flow.follow_frames = 2;
         }
-        if matches!(self.screen, Screen::Mods | Screen::ModsReadme | Screen::Setup) && windowed {
-            self.mods_follow();
-        }
-        if matches!(self.screen, Screen::Saves | Screen::SavesRestore | Screen::Setup) && windowed {
-            self.saves_follow();
+    }
+
+    /// Keeps the focused row of the open window in view.
+    pub(super) fn follow(&self) {
+        match self.screen {
+            Screen::Achievements => self.ra_follow(),
+            Screen::Mods | Screen::ModsReadme => self.mods_follow(),
+            Screen::Saves | Screen::SavesRestore => self.saves_follow(),
+            Screen::Setup => {
+                self.mods_follow();
+                self.saves_follow();
+            }
+            _ => {}
         }
     }
 

@@ -361,6 +361,11 @@ fn typing<A: Action>(input: Nav) -> impl Fn(&mut LauncherView, &A, &mut Window, 
 impl Render for LauncherView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_fields(window, cx);
+        if self.flow.follow_frames > 0 {
+            self.flow.follow_frames -= 1;
+            self.follow();
+            window.request_animation_frame();
+        }
         let palette = &cx.global::<Palette>().clone();
         let scale = window.scale_factor();
         let title = self.render_title(palette, window, cx);

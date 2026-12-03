@@ -221,7 +221,8 @@ pub fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
     if !from.is_dir() {
         return fs::create_dir_all(to).map_err(|_| format!("Could not make the folder {}.", to.display()));
     }
-    if lower(from) == lower(to) {
+    // the same folder by another way (a junction to it): moving would rename every file
+    if lower(from) == lower(to) || fs::canonicalize(to).is_ok_and(|t| fs::canonicalize(from).is_ok_and(|f| f == t)) {
         return Ok(());
     }
     fs::create_dir_all(to).map_err(|_| format!("Could not make the folder {}.", to.display()))?;

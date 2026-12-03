@@ -3,6 +3,7 @@
 //! dated copies of the saves, restored on request.
 
 use crate::platform;
+use crate::states::{BACKUP as STATES_BACKUP, names as entries};
 use crate::userdata;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,8 +11,6 @@ use std::time::SystemTime;
 
 /// The copies' folder, in the player's folder.
 pub const BACKUPS: &str = "Backups";
-/// The update's copy of the save states (states.rs): never in a copy.
-const STATES_BACKUP: &str = "backup_states";
 
 fn lower(p: &Path) -> String {
     p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
@@ -25,21 +24,12 @@ fn ext_is(name: &str, exts: &[&str]) -> bool {
     name.rsplit_once('.').is_some_and(|(_, e)| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-fn entries(dir: &Path, dirs: bool) -> Vec<String> {
-    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
-    let mut out: Vec<String> = rd
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() == dirs && !t.is_symlink()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    out.sort();
-    out
-}
-
-/// The saves in `saves`, relative: the memory cards and their options, and the
-/// save states there and in its per-BIOS folders.
+/// The saves in `saves`, relative: the memory cards, their options and which
+/// disc each save was made on (the runtime's discos.ini), and the save states
+/// there and in its per-BIOS folders.
 pub fn save_files(saves: &Path) -> Vec<String> {
-    let mut out: Vec<String> = entries(saves, false).into_iter().filter(|f| ext_is(f, &["mcd", "options", "pst"])).collect();
+    let mut out: Vec<String> =
+        entries(saves, false).into_iter().filter(|f| ext_is(f, &["mcd", "options", "pst"]) || f.eq_ignore_ascii_case("discos.ini")).collect();
     for d in entries(saves, true) {
         if d.eq_ignore_ascii_case(STATES_BACKUP) || d.eq_ignore_ascii_case(BACKUPS) {
             continue;
@@ -57,7 +47,7 @@ pub struct Counts {
     pub states: usize,
     pub shots: usize,
     /// The settings files in the player's folder.
-    pub settings: usize,
+    pub settings: Vec<String>,
 }
 
 pub fn counts(saves: &Path, shots: &Path, udir: &Path) -> Counts {
@@ -73,7 +63,7 @@ pub fn counts(saves: &Path, shots: &Path, udir: &Path) -> Counts {
     }
     let pictures = |d: &Path| entries(d, false).into_iter().filter(|f| ext_is(f, &["png", "jpg", "jpeg", "bmp"])).count();
     c.shots = pictures(shots) + entries(shots, true).iter().map(|d| pictures(&shots.join(d))).sum::<usize>();
-    c.settings = entries(udir, false).into_iter().filter(|f| ext_is(f, &["ini", "toml", "cfg"])).count();
+    c.settings = entries(udir, false).into_iter().filter(|f| ext_is(f, &["ini", "toml", "cfg"])).collect();
     c
 }
 
@@ -254,15 +244,17 @@ mod tests {
         fs::create_dir_all(saves.join(STATES_BACKUP)).unwrap();
         fs::write(saves.join("card1.mcd"), b"one").unwrap();
         fs::write(saves.join("card1.options"), b"o").unwrap();
+        fs::write(saves.join("discos.ini"), b"d").unwrap();
         fs::write(saves.join("SCPH1001").join("slot1.pst"), b"s1").unwrap();
         fs::write(saves.join(STATES_BACKUP).join("old.pst"), b"x").unwrap();
         fs::write(saves.join("notes.txt"), b"not a save").unwrap();
         assert_eq!(make_copy_named(&d.join("none"), &backups, "2026-01-01 00.00.00"), Err(CopyError::Nothing));
         let first = make_copy_named(&saves, &backups, "2026-01-01 10.00.00").unwrap();
-        assert_eq!(first.files, 3);
+        assert_eq!(first.files, 4);
         fs::write(d.join("config.ini"), b"").unwrap();
         let c = counts(&saves, &d.join("Screenshots"), &d);
-        assert_eq!((c.cards, c.states, c.shots, c.settings), (1, 1, 0, 1));
+        assert_eq!((c.cards, c.states, c.shots), (1, 1, 0));
+        assert_eq!(c.settings, ["config.ini"]);
         // later: the card changed and a new state
         fs::write(saves.join("card1.mcd"), b"two").unwrap();
         fs::write(saves.join("slot2.pst"), b"s2").unwrap();
@@ -278,6 +270,23 @@ mod tests {
         // the same second twice
         let again = make_copy_named(&saves, &backups, "2026-01-01 10.00.00").unwrap();
         assert_eq!(again.name, "2026-01-01 10.00.00 (2)");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn move_to_a_cloud_and_back() {
+        let d = temp("move");
+        let (home, cloud) = (d.join("Saves"), d.join("OneDrive").join("Game").join("Saves"));
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("card1.mcd"), b"one").unwrap();
+        move_one(&home, &cloud, &home).unwrap();
+        assert!(platform::is_junction(&home) && cloud.join("card1.mcd").exists());
+        // again through the link (a retry after a stop half way): nothing renamed
+        move_one(&home, &cloud, &home).unwrap();
+        assert_eq!(entries(&cloud, false), ["card1.mcd"]);
+        move_one(&cloud, &home, &home).unwrap();
+        assert!(!platform::is_junction(&home));
+        assert_eq!(fs::read(home.join("card1.mcd")).unwrap(), b"one");
         let _ = fs::remove_dir_all(&d);
     }
 }

@@ -51,7 +51,7 @@ fn is_pst(name: &str) -> bool {
     name.len() > 4 && name.to_ascii_lowercase().ends_with(".pst")
 }
 
-fn names(dir: &Path, dirs: bool) -> Vec<String> {
+pub(crate) fn names(dir: &Path, dirs: bool) -> Vec<String> {
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<String> = rd
         .flatten()

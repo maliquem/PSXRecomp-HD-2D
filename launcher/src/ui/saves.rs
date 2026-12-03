@@ -88,8 +88,9 @@ impl LauncherView {
         if !named.is_empty() {
             self.saves.choice = match self.saves.clouds.iter().position(|c| c.name == named) {
                 Some(i) => i + 1,
+                // a cloud no longer found is no folder to move into
                 None => {
-                    self.saves.other = Some(PathBuf::from(&named));
+                    self.saves.other = Some(PathBuf::from(&named)).filter(|o| o.is_absolute());
                     self.saves.clouds.len() + 1
                 }
             };
@@ -219,6 +220,7 @@ impl LauncherView {
                 self.flow.act_focus = 0;
                 self.saves.scroll.scroll_to_item(0);
             }
+            Act::RestoreItem(_) if self.saves_busy() => {}
             Act::RestoreItem(i) => {
                 if self.game_running() {
                     return self.show_toast(t.close_game_first, cx);
@@ -246,6 +248,11 @@ impl LauncherView {
             Act::RestoreBack => self.restore_leave(),
             _ => {}
         }
+    }
+
+    /// A move, a copy or a restore at work: one at a time.
+    fn saves_busy(&self) -> bool {
+        self.saves.moving || self.saves.copying
     }
 
     pub(super) fn restore_leave(&mut self) {
@@ -280,7 +287,7 @@ impl LauncherView {
     /// Moves the folders as the rows say (the setup's Next too); the game must be closed.
     pub(super) fn saves_apply(&mut self, cx: &mut Context<Self>) {
         let t = self.text();
-        if self.saves.moving || !self.saves_changed() {
+        if self.saves_busy() || !self.saves_changed() {
             return;
         }
         if self.game_running() {
@@ -294,37 +301,43 @@ impl LauncherView {
         let (saves_now, shots_now, home_saves, home_shots) = (p.saves_dir(), p.shots_dir(), self.def_saves(), self.def_shots());
         let (to_saves, to_shots) = (plan.saves.clone(), plan.shots.clone());
         self.saves.moving = true;
+        // whether the saves moved, and how the rest went
         let work = cx.background_spawn(async move {
-            saves::move_one(&saves_now, &to_saves, &home_saves)?;
-            saves::move_one(&shots_now, &to_shots, &home_shots)
+            match saves::move_one(&saves_now, &to_saves, &home_saves) {
+                Ok(()) => (true, saves::move_one(&shots_now, &to_shots, &home_shots)),
+                Err(e) => (false, Err(e)),
+            }
         });
         cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update(cx, |view, cx| view.saves_moved(plan, result, cx));
+            let (saves_moved, result) = work.await;
+            let _ = this.update(cx, |view, cx| view.saves_moved(plan, saves_moved, result, cx));
         })
         .detach();
     }
 
-    fn saves_moved(&mut self, plan: Plan, result: Result<(), String>, cx: &mut Context<Self>) {
+    /// The settings follow the folders that moved, all or only the saves; a stop
+    /// half way leaves each file in one place or the other, never lost.
+    fn saves_moved(&mut self, plan: Plan, saves_moved: bool, result: Result<(), String>, cx: &mut Context<Self>) {
         let t = self.text();
         self.saves.moving = false;
-        match result {
-            Ok(()) => {
-                let (def_saves, def_shots) = (self.def_saves(), self.def_shots());
-                let home_shots = saves::same_dir(&plan.shots, &def_shots);
-                let home = saves::same_dir(&plan.saves, &def_saves) && home_shots;
-                let shots = if home_shots { String::new() } else { plan.shots.to_string_lossy().into_owned() };
-                let p = &mut self.flow.player;
-                let _ = crate::files::memcard_dir_save(&p.udir, &plan.saves);
+        if saves_moved {
+            let (def_saves, def_shots) = (self.def_saves(), self.def_shots());
+            let p = &mut self.flow.player;
+            let _ = crate::files::memcard_dir_save(&p.udir, &plan.saves);
+            if result.is_ok() {
+                let shots = if saves::same_dir(&plan.shots, &def_shots) { String::new() } else { plan.shots.to_string_lossy().into_owned() };
                 p.ini.set("paths", "screenshots", &shots);
-                p.ini.set("paths", "cloud", if home { "" } else { &plan.cloud });
-                p.save(&self.game);
+            }
+            let home = saves::same_dir(&p.saves_dir(), &def_saves) && saves::same_dir(&p.shots_dir(), &def_shots);
+            p.ini.set("paths", "cloud", if home { "" } else { &plan.cloud });
+            p.save(&self.game);
+            if result.is_ok() {
                 let name = self.choice_name(self.saves.choice);
                 self.show_toast(if home { t.files_on_pc.to_owned() } else { fill(t.backed_up_in, &[("cloud", &name)]) }, cx);
             }
-            // a stop half way: each file is in one place or the other, never lost,
-            // and the settings keep pointing where the saves were
-            Err(why) => self.flow.modal = Some(Modal::Message { title: t.saves, text: move_reason(&why, self.lang()).into() }),
+        }
+        if let Err(why) = result {
+            self.flow.modal = Some(Modal::Message { title: t.saves, text: move_reason(&why, self.lang()).into() });
         }
         self.saves_sync();
         self.saves_count(cx);
@@ -332,7 +345,7 @@ impl LauncherView {
 
     fn saves_copy(&mut self, cx: &mut Context<Self>) {
         let t = self.text();
-        if self.saves.copying {
+        if self.saves_busy() {
             return;
         }
         if self.flow.player.dry_run {
@@ -446,7 +459,9 @@ impl LauncherView {
             0 => (c.cards, t.saves_one_card, t.saves_cards),
             1 => (c.states, t.saves_one_state, t.saves_states),
             2 => (c.shots, t.saves_one_shot, t.saves_shots),
-            _ => (c.settings, t.restore_one_file, t.restore_files),
+            _ if c.settings.is_empty() => return t.saves_none.into(),
+            // the mockup's line: the files by name
+            _ => return c.settings.join(", "),
         };
         match k {
             0 => t.saves_none.into(),
@@ -536,7 +551,7 @@ impl LauncherView {
                 Cloud { name: "OneDrive", root: home.join("OneDrive") },
                 Cloud { name: "Dropbox", root: home.join("Dropbox") },
             ];
-            view.saves.counts = Counts { cards: 2, cards_changed: Some(SystemTime::now() - Duration::from_secs(86_400)), states: 12, shots: 48, settings: 6 };
+            view.saves.counts = Counts { cards: 2, cards_changed: Some(SystemTime::now() - Duration::from_secs(86_400)), states: 12, shots: 48, settings: ["config.ini", "input.ini", "keybinds.ini", "launcher.ini", "settings.toml"].map(String::from).to_vec() };
             view.saves.copies = ["2026-12-02 20.15.30", "2026-11-28 09.02.11", "2026-11-20 22.47.05"]
                 .iter()
                 .enumerate()
@@ -569,6 +584,7 @@ impl LauncherView {
             _ => self.focus_act(Act::SavesWhere),
         }
         self.saves_follow();
+        self.flow.follow_frames = 2;
     }
 }
 
