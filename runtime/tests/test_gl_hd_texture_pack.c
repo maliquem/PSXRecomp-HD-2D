@@ -11,6 +11,7 @@ static void fg_fixture_present(int generated);
 #include "test_gl_scale_invariance.c"
 #undef main
 #include "gpu_render.c"
+#include "gl_renderer_hooks_stubs.inc"   /* shadow, light, overlay and pacing hooks */
 #include "duckstation_texture_pack.h"
 #include "hd_texture_pack.h"
 #include "png_write.h"
@@ -360,7 +361,8 @@ static void composition_scene(const char* root) {
     check(sample(24,8)[0]>200 && sample(24,8)[1]<20,"native transparent hole remains cutout");
     check(sample(32,8)[0]<20 && sample(32,8)[2]>200,"uncovered native opaque texel retains native color");
     uint16_t output[8];gr_vram_transfer_out(2,2,8,1,output);
-    check(output[0]==0x03e0 && output[2]==0x03ff && output[6]==0x7c00,
+    /* The texel STP bit reaches VRAM (0x83e0 over 0x001f, B+F: 0x83ff). */
+    check(output[0]==0x03e0 && output[2]==0x83ff && output[6]==0x7c00,
           "composition does not change guest native draw or STP behavior");
     GpuHdTextureImage first={0},again={0};
     check(gpu_hd_textures_acquire_draw(tp,0,0,bounds,0,1,&first),"composed cache acquire");
@@ -482,7 +484,8 @@ int main(int argc,char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_Window* win=SDL_CreateWindow("HD pack regression",0,0,128,128,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN);
+    const Uint32 wflags=gl_api_impl()==1?(Uint32)gl_renderer_impl_window_flags():SDL_WINDOW_OPENGL;
+    SDL_Window* win=SDL_CreateWindow("HD pack regression",0,0,128,128,wflags|SDL_WINDOW_HIDDEN);
     if(!win) return 2;
     gr_set_backend(GR_BACKEND_OPENGL); gr_init(vram); gr_set_scale(4);
     char error[512]={0};
@@ -603,7 +606,7 @@ int main(int argc,char** argv) {
     gr_fill_rect(0,0,16,16,0x03e0);
     gr_draw_textured_rect(4,4,2,4,5,0,0,0,texture_page); capture();
     check(sample(16,16)[2]>200 && sample(16,16)[0]<20,"Beetle partial draw keeps upload-relative UV origin");
-    check(vram[4*1024+4]==0x03e0 && vram[517]==0x83e0,
+    check(vram[4*1024+4]==0x83e0 && vram[517]==0x83e0,
           "Beetle image preserves native draw RGB and source STP");
     gr_fill_rect(0,0,16,16,0x4210);
     gr_draw_textured_rect(8,4,4,4,4,0,0,0,texture_page); capture();

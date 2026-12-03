@@ -261,6 +261,8 @@ do programa (`TF_MASK`, `tex_prog_switch`), `texture_filter_stats`, TCP `texture
 `gpu_hd_textures.cpp`, `hd_texture_pack.cpp`, `duckstation_texture_pack.cpp` (leitor do formato
 de pacote, código nosso), `set_hd_texture_mode`, `hd_texture_cached`, `clear_hd_texture_cache`,
 `texture_banks_supported`.
+Pronto (2026-11-26): as substituições saem pelo mesmo caminho do OpenGL (unidade 2, `texelFetch`), sem
+código próprio na `sgl`; teste `sgl_hd_texture_pack_test`.
 
 ### 3.16 Render thread — (a) (mesmo código), sob carga em (g)
 Gravação RTH_* e replay, fronteira de quadro, `render_thread_start/stop/sync/measure/costs/json`,
@@ -517,3 +519,9 @@ sem a aprovação dela; nada de push.
   duas rodadas ficaram parecidas e uma teve travadas (pior intervalo 208-215 ms). A espera para pegar a
   imagem do swapchain fica em 0,01-0,04 ms com qualquer valor: a fila não segura a thread de
   render, então o padrão fica.
+- 2026-11-26, 3.15 — pacotes de textura HD: já apareciam na `sgl` sem mudança no renderizador; o
+  texto "só OpenGL" vinha do backend `vulkan` antigo. O fixture `test_gl_hd_texture_pack.c` roda nas
+  duas implementações (`run_gl_texture_filter.py --sgl-include/--sgl-library`, ctest
+  `sgl_hd_texture_pack_test`): 211, 210 e 19 checagens, 0 falhas, com hires 0, 1 e `--native-baseline`.
+  BoF4 escondido no deserto, sdl_gpu (Vulkan): 2 texturas despejadas, quadriculados sintéticos no
+  lugar delas, `hd_textures` com 1524 draws aplicados.

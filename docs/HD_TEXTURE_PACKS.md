@@ -2,8 +2,10 @@
 
 The **HD Texture Packs** mod loads compatible DuckStation PNG/JPEG/WebP images and can
 dump original textures encountered during gameplay. It is disabled by default.
-Use **OpenGL** to display replacements. Software and Vulkan can collect dumps
-but continue to display the original artwork. Tomba USA (`SCUS-94236`) is the
+**Vulkan (Recommended)** (the default, `renderer = "sdl_gpu"`, which also runs on
+Direct3D 12 or Metal) and **OpenGL** display replacements; both draw through the
+same renderer code. **Software** and **Vulkan (direct)** (`renderer = "vulkan"`)
+can collect dumps but continue to display the original artwork. Tomba USA (`SCUS-94236`) is the
 first integrated game target; game projects can supply their own manifest for
 the same `psx.hd-textures` plugin.
 A title manifest can also ship a pack inside its own package and point the
@@ -15,7 +17,7 @@ Tomba provides an [optional drop-in example pack](https://github.com/mstan/Tomba
 with five synthetic checkerboards and a README inside its `SCUS-94236` pack
 directory. It includes no original game artwork or dumps and remains opt-in.
 Copy its `mods` folder into the game's writable directory, then enable the mod
-and select OpenGL to see the example title textures.
+and play on Vulkan (Recommended) or OpenGL to see the example title textures.
 
 ## Install a pack
 
@@ -27,7 +29,7 @@ and select OpenGL to see the example title textures.
    filenames. Subdirectories are supported. If the download already contains
    `replacements`, copy that directory's contents into this one.
 4. Leave **Load replacements** enabled and **Dump textures** disabled.
-5. Select **OpenGL** in Settings, then click **Play**.
+5. Select **Vulkan (Recommended)** or **OpenGL** in Settings, then click **Play**.
 
 **Change folder** selects another pack root. Empty folders are valid; their
 `replacements` and `dumps` directories are created when the pack is configured.
@@ -46,7 +48,7 @@ beside it. Keep editable packs outside `mods/bundled`, which builds regenerate.
    enlarge them while keeping the filenames, aspect ratio, and an integer
    size multiplier.
 4. Enable **Load replacements**, disable **Dump textures**, and click **Play**
-   using OpenGL to check the artwork.
+   on Vulkan (Recommended) or OpenGL to check the artwork.
 
 The switches apply on **Play**. Restart after adding or editing pack files so
 the runtime scans them again. Disabling the mod restores the original artwork.
@@ -108,7 +110,7 @@ ready, and applied draw counts. Optional integer fields `replacements: 0|1`,
 `dump: 0|1`, and `reload: 1` control an already configured pack during a test
 session. `pending_dump_sources` counts sources with capture usage awaiting
 publication; `dumped_textures` counts queued PNG jobs, which can precede files
-appearing. Exit the game to finish capture. Use `present_shot` to capture the composed OpenGL window; native VRAM
+appearing. Exit the game to finish capture. Use `present_shot` to capture the composed window; native VRAM
 screenshots retain the original artwork.
 Cache counters report composition hits/builds/pixels, GL uploads/evictions,
 decoded images/evictions, and decoded bytes. Repeated builds and uploads in a

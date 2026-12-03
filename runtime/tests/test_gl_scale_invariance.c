@@ -1338,8 +1338,9 @@ int main(int argc, char **argv) {
 #if defined(__APPLE__)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
 #endif
+    const Uint32 wflags = gl_api_impl() == 1 ? (Uint32)gl_renderer_impl_window_flags() : SDL_WINDOW_OPENGL;
     SDL_Window *win = SDL_CreateWindow("Scale invariance hidden test", 0, 0, 128, 128,
-                                       SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+                                       wflags | SDL_WINDOW_HIDDEN);
     if (!win) { fprintf(stderr, "SKIP no window (%s)\n", SDL_GetError()); return 77; }
     /* Probe with the renderer's attributes: the renderer drops its context on
      * any init failure, so only a probe tells "no context" from "broken". */
