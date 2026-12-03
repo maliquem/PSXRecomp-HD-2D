@@ -7,6 +7,8 @@
 # only that game. VERSION (the game's) is the one the launcher shows, registers
 # and puts in the exe's version data. Cargo decides what to rebuild, so the target always runs.
 # Each game build keeps its own cargo target folder (<build>/launcher-target).
+# <DESTINATION>/launcher/THIRD_PARTY.txt gets the licence texts of everything
+# the exe links; the game ships it with the exe.
 # Windows only: the launcher's install, Steam and uninstall code is Windows'.
 function(psxrecomp_add_launcher)
     cmake_parse_arguments(ARG "" "OUTPUT;CONFIG;VERSION;DESTINATION;TARGET" "" ${ARGN})
@@ -47,13 +49,23 @@ function(psxrecomp_add_launcher)
         message(WARNING "psxrecomp_add_launcher: ${cargo_dir} is long; MSBuild may fail past 260 characters")
     endif()
     set(built "${cargo_dir}/${triple}/release/psxrecomp-launcher.exe")
+    # the licence texts of what the exe links, for the package (third_party_licenses.py)
+    set(licences "${ARG_DESTINATION}/launcher/THIRD_PARTY.txt")
+    if(PSX_PYTHON)
+        set(python "${PSX_PYTHON}")
+    else()
+        find_program(PSX_LAUNCHER_PYTHON NAMES python python3 REQUIRED)
+        set(python "${PSX_LAUNCHER_PYTHON}")
+    endif()
     add_custom_target(${ARG_TARGET} ALL
         COMMAND "${CMAKE_COMMAND}" -E env "PSX_LAUNCHER_GAME=${config}" "CARGO_TARGET_DIR=${cargo_dir}" "CMAKE=${PSX_LAUNCHER_CMAKE}" "PSX_LAUNCHER_VERSION=${ARG_VERSION}" "PSX_LAUNCHER_REWIND=${rewind}"
                 "${PSX_CARGO}" build --release --locked --target ${triple}
                 --manifest-path "${PSXRECOMP_ROOT}/launcher/Cargo.toml"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${ARG_DESTINATION}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${built}" "${ARG_DESTINATION}/${ARG_OUTPUT}"
-        BYPRODUCTS "${ARG_DESTINATION}/${ARG_OUTPUT}"
+        COMMAND "${python}" -I "${PSXRECOMP_ROOT}/launcher/third_party_licenses.py" --config "${config}"
+                --target-dir "${cargo_dir}" --cargo "${PSX_CARGO}" --out "${licences}"
+        BYPRODUCTS "${ARG_DESTINATION}/${ARG_OUTPUT}" "${licences}"
         COMMENT "Launcher ${ARG_OUTPUT} (cargo)"
         USES_TERMINAL
         VERBATIM)

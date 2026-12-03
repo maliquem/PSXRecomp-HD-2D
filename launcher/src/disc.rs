@@ -45,7 +45,6 @@ impl DiscCheck {
 }
 
 pub struct CueTrack {
-    pub number: i64,
     /// Full path.
     pub file: PathBuf,
     /// MODE2/2352, MODE1/2352, AUDIO...
@@ -78,7 +77,7 @@ pub fn parse_cue(cue: &Path) -> Result<Vec<CueTrack>, &'static str> {
         } else if up.starts_with("TRACK ") {
             let rest = &line[6..];
             let mode = rest.split_once(' ').map(|(_, m)| m.trim().to_ascii_uppercase()).unwrap_or_default();
-            tracks.push(CueTrack { number: crate::files::ini::atoi(rest), file: cur.clone(), mode });
+            tracks.push(CueTrack { file: cur.clone(), mode });
         }
     }
     if tracks.is_empty() {
