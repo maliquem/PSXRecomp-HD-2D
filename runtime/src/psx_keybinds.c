@@ -246,10 +246,16 @@ static void write_player_section(FILE *f, const char *section,
 }
 
 /* Puts the written, closed tmp in place of path in one step, so a crash or a
- * full disk mid-write leaves the old file whole. */
+ * full disk mid-write leaves the old file whole. A scanner or the launcher
+ * reading path holds it for a moment: tried again for up to ~200 ms. */
 static int replace_file(const char *tmp, const char *path) {
 #ifdef _WIN32
-    return MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    for (int i = 0;; i++) {
+        if (MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
+        DWORD e = GetLastError();
+        if (i == 10 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return 0;
+        Sleep(20);
+    }
 #else
     return rename(tmp, path) == 0;
 #endif

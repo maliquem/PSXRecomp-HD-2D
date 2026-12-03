@@ -446,7 +446,9 @@ impl LauncherView {
             rows.push(row.into_any_element());
         }
         if let Some((note, warn)) = self.backup_note() {
-            rows.push(div().mt(px(6.)).pl(px(44.)).text_size(pixel_size(15., scale)).text_color(if warn { p.warning } else { p.muted }).child(note).into_any_element());
+            // under the rows' labels; alone (no rows: a game not installed), under the title
+            let pl = if rows.is_empty() { 0. } else { 44. };
+            rows.push(div().mt(px(6.)).pl(px(pl)).text_size(pixel_size(15., scale)).text_color(if warn { p.warning } else { p.muted }).child(note).into_any_element());
         }
         rows
     }

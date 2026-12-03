@@ -434,6 +434,8 @@ impl Render for LauncherView {
             .overflow_hidden()
             .bg(palette.title_bg)
             .font_family(palette.body_family.clone())
+            // pixel fonts' fi ligature drew "Confirm" as "ConArm" (FM2/WA2 Pixelify Sans)
+            .font_features(FontFeatures(Arc::new(vec![("liga".into(), 0), ("calt".into(), 0)])))
             .text_size(theme::pixel_size(17.0, scale))
             .text_color(palette.title_fg)
             .child(title)
