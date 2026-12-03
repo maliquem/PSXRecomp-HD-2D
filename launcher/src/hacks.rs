@@ -12,7 +12,9 @@ use std::time::Duration;
 
 pub const TOOL: &str = "bof4_hackdisc.exe";
 /// The image's name, as bof4_hackdisc.exe writes it (its k_hacked_name).
-pub const HACKED_NAME: &str = "Breath of Fire IV (hacks)";
+pub const HACKED_NAME: &str = "Breath of Fire IV (mods)";
+/// The name until 2026-12: a copy with it is made again under the new one.
+const OLD_NAME: &str = "Breath of Fire IV (hacks)";
 /// The Japanese disc gives Uncensored its 3rd scene.
 pub const JP_SERIAL: &str = "SLPS-02728";
 
@@ -213,7 +215,7 @@ pub fn hacked_dir(game_dir: &Path) -> PathBuf {
 
 /// A disc image made by the Mods (here or by the old launchers): never a stock disc.
 pub fn is_copy(cue: &Path) -> bool {
-    cue.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(HACKED_NAME))
+    cue.file_stem().is_some_and(|s| [HACKED_NAME, OLD_NAME].iter().any(|n| s.to_string_lossy().eq_ignore_ascii_case(n)))
 }
 
 pub fn hacked_cue(game_dir: &Path) -> PathBuf {
@@ -239,9 +241,15 @@ pub fn ready(ini: &Ini, c: &Choice, stock_cue: &Path, game_dir: &Path, serials: 
 /// The image is not kept without patches (650 MB); nor the one the old
 /// launchers made in the game folder's hacks folder.
 pub fn remove_image(game_dir: &Path) {
+    remove_named(game_dir, &[HACKED_NAME, OLD_NAME]);
+}
+
+fn remove_named(game_dir: &Path, names: &[&str]) {
     for dir in [hacked_dir(game_dir), game_dir.join("hacks")] {
-        for ext in ["bin", "cue"] {
-            let _ = std::fs::remove_file(dir.join(format!("{HACKED_NAME}.{ext}")));
+        for name in names {
+            for ext in ["bin", "cue"] {
+                let _ = std::fs::remove_file(dir.join(format!("{name}.{ext}")));
+            }
         }
     }
 }
@@ -281,6 +289,7 @@ pub fn build(game_dir: &Path, stock_cue: &Path, files: &Files, c: &Choice, prog:
     }
     let out = hacked_dir(game_dir);
     std::fs::create_dir_all(&out).map_err(|_| BuildError::NoFolder)?;
+    remove_named(game_dir, &[OLD_NAME]);   // 650 MB the new image replaces
     let [job, status, result, cancel] = [JOB, STATUS, RESULT, CANCEL].map(|n| out.join(n));
     for f in [&status, &result, &cancel] {
         let _ = std::fs::remove_file(f);
@@ -339,6 +348,20 @@ pub fn build(game_dir: &Path, stock_cue: &Path, files: &Files, c: &Choice, prog:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy under the old name is still a copy, and goes with the image.
+    #[test]
+    fn the_old_name_is_a_copy_and_is_removed() {
+        let g = std::env::temp_dir().join(format!("psx-launcher-oldname-{}", std::process::id()));
+        let old = hacked_dir(&g).join(format!("{OLD_NAME}.cue"));
+        std::fs::create_dir_all(hacked_dir(&g)).unwrap();
+        std::fs::write(&old, b"x").unwrap();
+        assert!(is_copy(&old) && is_copy(&hacked_cue(&g)) && !is_copy(&g.join("Breath of Fire IV.cue")));
+        remove_image(&g);
+        let gone = !old.exists();
+        let _ = std::fs::remove_dir_all(&g);
+        assert!(gone);
+    }
 
     #[test]
     fn finds_the_files() {
