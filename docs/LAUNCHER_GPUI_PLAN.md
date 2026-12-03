@@ -531,6 +531,18 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    controle, F5 e Shift+Enter: Jogar no título, Próximo no setup.
    Selftests `texpack PASTA` e `hacks [build]` (cópia real feita e conferida:
    SLUS-01324, 2 faixas); `--state 30` a `35`.
+   *Saves e backup feito (2026-12-02; opção B, escolha dela):* item no menu
+   depois de Conquistas (`saves.rs`, `ui/saves.rs`). Janela: onde tudo fica,
+   linhas Memory cards, Save states, Screenshots e Configurações com contagem
+   e Abrir pasta; Copiar para (Só este PC, nuvens achadas, Outra pasta…) e O
+   que copiar movem as pastas como o antigo (`move_dir`, atalho em
+   Documentos, `[paths] cloud` e `screenshots`, `memcard_dir_save`), com
+   Aplicar. Fazer cópia agora: saves (`.mcd`, `.options`, `.pst`, fora
+   `backup_states`) em `Backups\AAAA-MM-DD HH.MM.SS`, inteira ou nada (`.part`).
+   Restaurar cópia…: lista da mais nova para a mais velha, pergunta, e os saves
+   de agora viram uma cópia antes. Pasta do jogo sem pasta própria: só as
+   linhas e o aviso. Passo Backup no setup (depois de Conquistas; Próximo
+   aplica). `--cloud-home`; `--state 36` a `40`.
 7. **Troca nos jogos:** BoF4 primeiro (tem tudo), depois WA2, depois FM2 (novo).
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem

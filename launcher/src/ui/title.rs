@@ -186,12 +186,12 @@ impl LauncherView {
                     .child(hint("←→", t.hint_change))
                     .child(hint(k.tabs, t.hint_tabs))
                     .child(back()),
-                Screen::Achievements | Screen::Steam | Screen::Art | Screen::Mods => el
+                Screen::Achievements | Screen::Steam | Screen::Art | Screen::Mods | Screen::Saves => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint("←→", t.hint_change))
                     .child(hint(k.confirm, if matches!(self.focused_act(), Some(super::flow::Act::RaItem(_))) { t.ra_item_help } else { t.hint_confirm }))
                     .child(back()),
-                Screen::Setup | Screen::More | Screen::Restamp | Screen::ModsReadme => el
+                Screen::Setup | Screen::More | Screen::Restamp | Screen::ModsReadme | Screen::SavesRestore => el
                     .child(hint("↑↓", t.hint_select))
                     .child(hint(k.confirm, t.hint_confirm))
                     .child(back()),

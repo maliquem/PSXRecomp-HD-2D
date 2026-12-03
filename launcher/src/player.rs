@@ -112,6 +112,15 @@ impl Player {
         files::memcard_dir_load(&self.udir).unwrap_or_else(default)
     }
 
+    /// Where the game writes the screenshots.
+    pub fn shots_dir(&self) -> PathBuf {
+        match self.ini.get("paths", "screenshots") {
+            Some(s) if !s.is_empty() => PathBuf::from(s),
+            _ if self.files_own_dir() => self.udir.join("Screenshots"),
+            _ => self.game_dir.join("screenshot"),
+        }
+    }
+
     /// Checks `cue` for this slot; kept (and disc 1 handed to the game) only
     /// when it is the right disc.
     pub fn set_disc(&mut self, game: &GameConfig, slot: usize, cue: &Path) {

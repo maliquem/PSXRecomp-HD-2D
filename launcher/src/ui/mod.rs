@@ -8,6 +8,7 @@ mod mods;
 pub mod flow;
 mod manual;
 mod panels;
+mod saves;
 mod settings;
 mod shortcut;
 pub mod text;
@@ -64,6 +65,8 @@ pub enum Screen {
     Art,
     Mods,
     ModsReadme,
+    Saves,
+    SavesRestore,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,6 +81,7 @@ pub enum MenuItem {
     Update,
     Mods,
     Achievements,
+    Saves,
     More,
     Quit,
 }
@@ -95,6 +99,7 @@ impl MenuItem {
             MenuItem::Update => t.update,
             MenuItem::Mods => t.mods,
             MenuItem::Achievements => t.achievements,
+            MenuItem::Saves => t.saves,
             MenuItem::More => t.more,
             MenuItem::Quit => t.quit,
         }
@@ -112,6 +117,7 @@ impl MenuItem {
             MenuItem::Update => "menu-update",
             MenuItem::Mods => "menu-mods",
             MenuItem::Achievements => "menu-achievements",
+            MenuItem::Saves => "menu-saves",
             MenuItem::More => "menu-more",
             MenuItem::Quit => "menu-quit",
         }
@@ -152,6 +158,7 @@ pub struct LauncherView {
     pub(crate) steam: shortcut::SteamState,
     pub(crate) lart: art::ArtState,
     pub(crate) mods: mods::ModsState,
+    pub(crate) saves: saves::SavesState,
 }
 
 impl LauncherView {
@@ -188,6 +195,7 @@ impl LauncherView {
             manual: manual::ManualState::new(scale),
             lart: art::ArtState::new(scale, original),
             mods: Default::default(),
+            saves: Default::default(),
         };
         // closing in the middle of an update would leave a half-written game folder
         let this = cx.weak_entity();
@@ -213,6 +221,7 @@ impl LauncherView {
             Screen::Achievements => Some(MenuItem::Achievements),
             Screen::Art => Some(MenuItem::LauncherArt),
             Screen::Mods | Screen::ModsReadme => Some(MenuItem::Mods),
+            Screen::Saves | Screen::SavesRestore => Some(MenuItem::Saves),
         }
     }
 
@@ -260,7 +269,9 @@ impl LauncherView {
                 | Screen::Steam
                 | Screen::Art
                 | Screen::Mods
-                | Screen::ModsReadme => self.flow_nav(input, cx),
+                | Screen::ModsReadme
+                | Screen::Saves
+                | Screen::SavesRestore => self.flow_nav(input, cx),
             }
         }
         cx.notify();
@@ -327,6 +338,7 @@ impl LauncherView {
             MenuItem::Achievements => self.open_achievements(cx),
             MenuItem::LauncherArt => self.open_art(),
             MenuItem::Mods => self.open_mods(cx),
+            MenuItem::Saves => self.open_saves(cx),
             MenuItem::Quit => cx.quit(),
         }
     }
@@ -364,6 +376,8 @@ impl Render for LauncherView {
             Screen::Art => Some(self.render_art(palette, scale, cx)),
             Screen::Mods => Some(self.render_mods(palette, scale, cx)),
             Screen::ModsReadme => Some(self.render_readme(palette, scale, cx)),
+            Screen::Saves => Some(self.render_saves(palette, scale, cx)),
+            Screen::SavesRestore => Some(self.render_restore(palette, scale, cx)),
         };
         let state = self.render_state(palette);
         let toast = self.render_toast(palette);

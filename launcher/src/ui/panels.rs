@@ -200,6 +200,7 @@ impl LauncherView {
             Step::Achievements => t.achievements,
             Step::Steam => "Steam",
             Step::Mods => t.mods,
+            Step::Backup => t.step_backup,
             Step::Install => t.install,
         };
         let bar = div().flex().gap(px(8.)).mb(px(26.)).children(steps.iter().enumerate().map(|(i, &s)| {
@@ -299,6 +300,11 @@ impl LauncherView {
             }
             Step::Mods => {
                 let body = div().size_full().flex().flex_col().child(bar).child(self.h2(p, scale, t.mods)).child(self.setup_mods_body(p, scale, cx));
+                let buttons = vec![self.button(p, Act::Back, back_label, Kind::Normal, cx), self.button(p, Act::Next, t.continue_, Kind::Primary, cx)];
+                (body, buttons)
+            }
+            Step::Backup => {
+                let body = div().size_full().flex().flex_col().child(bar).child(self.h2(p, scale, t.setup_backup_h)).child(self.setup_backup_body(p, scale, cx));
                 let buttons = vec![self.button(p, Act::Back, back_label, Kind::Normal, cx), self.button(p, Act::Next, t.continue_, Kind::Primary, cx)];
                 (body, buttons)
             }
@@ -411,6 +417,12 @@ impl LauncherView {
                 self.uncensored_text(),
                 None,
                 vec![self.button(p, Act::UncCancel, t.cancel, Kind::Normal, cx), self.button(p, Act::UncGo, t.unc_go, Kind::Primary, cx)],
+            ),
+            Modal::Restore => (
+                t.restore_ask_title.into(),
+                self.restore_text(),
+                None,
+                vec![self.button(p, Act::RestoreCancel, t.cancel, Kind::Normal, cx), self.button(p, Act::RestoreGo, t.restore_go, Kind::Primary, cx)],
             ),
             Modal::Building => {
                 let (text, extra) = self.building_body(p);

@@ -501,7 +501,7 @@ impl LauncherView {
     /// A row with a name, a line under it and a value; `arrows` when Left and
     /// Right change it.
     #[allow(clippy::too_many_arguments)]
-    fn mod_row(&self, p: &Palette, scale: f32, act: Act, name: SharedString, sub: Option<(String, bool)>, value: SharedString, arrows: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn mod_row(&self, p: &Palette, scale: f32, act: Act, name: SharedString, sub: Option<(String, bool)>, value: SharedString, arrows: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let focused = self.focused_act() == Some(act);
         let ink = if focused { p.selection_ink } else { p.foreground };
         let arrow = |glyph: &'static str| div().px(px(6.)).opacity(if focused { 1.0 } else { 0.45 }).child(glyph);
@@ -604,16 +604,20 @@ impl LauncherView {
         div().pl(px(44.)).text_color(if warn { p.warning } else { p.foreground }).child(text)
     }
 
-    /// The rows, scrolling when they do not fit (mods_follow keeps the focused
-    /// one in view), and the focused row's help fixed right under them.
     fn mods_scroll(&self, p: &Palette, scale: f32, rows: Vec<AnyElement>, info: String) -> Div {
-        let list = div().id("mods-rows").flex_initial().min_h_0().overflow_y_scroll().track_scroll(&self.mods.scroll).pr(px(18.)).flex().flex_col().children(rows.into_iter().map(|r| div().flex_none().child(r)));
+        self.scroll_rows(p, scale, "mods-rows", &self.mods.scroll, rows, info)
+    }
+
+    /// The rows, scrolling when they do not fit (mods_follow, saves_follow keep
+    /// the focused one in view), and the focused row's help fixed right under them.
+    pub(super) fn scroll_rows(&self, p: &Palette, scale: f32, id: &'static str, scroll: &ScrollHandle, rows: Vec<AnyElement>, info: String) -> Div {
+        let list = div().id(id).flex_initial().min_h_0().overflow_y_scroll().track_scroll(scroll).pr(px(18.)).flex().flex_col().children(rows.into_iter().map(|r| div().flex_none().child(r)));
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(div().relative().flex_initial().min_h_0().flex().flex_col().child(list).child(super::panels::scrollbar(&self.mods.scroll, p)))
+            .child(div().relative().flex_initial().min_h_0().flex().flex_col().child(list).child(super::panels::scrollbar(scroll, p)))
             .when(!info.is_empty(), |el| el.child(div().flex_none().mt(px(8.)).text_size(pixel_size(15., scale)).text_color(p.muted).child(info)))
     }
 

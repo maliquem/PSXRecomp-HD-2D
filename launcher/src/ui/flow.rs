@@ -98,6 +98,19 @@ pub enum Act {
     HdDump,
     HdOpen,
     HdChange,
+    /// Saves & backup: a folder's row (0 memory cards, 1 save states, 2 screenshots, 3 settings).
+    SavesOpen(usize),
+    SavesWhere,
+    SavesWhat,
+    SavesCopy,
+    SavesRestore,
+    SavesApply,
+    /// A copy in the Restore list.
+    RestoreItem(usize),
+    RestoreFolder,
+    RestoreBack,
+    RestoreCancel,
+    RestoreGo,
 }
 
 impl Act {
@@ -111,6 +124,8 @@ impl Act {
             Act::Hack(k) => ("hack", k).into(),
             Act::ReadmeHack(k) => ("readme-hack", k).into(),
             Act::SetupHack(k) => ("setup-hack", k).into(),
+            Act::SavesOpen(k) => ("saves-open", k).into(),
+            Act::RestoreItem(k) => ("restore-item", k).into(),
             other => format!("{other:?}").into(),
         }
     }
@@ -122,6 +137,7 @@ pub enum Step {
     Language,
     Mods,
     Achievements,
+    Backup,
     Steam,
     Install,
 }
@@ -176,6 +192,8 @@ pub enum Modal {
     Uncensored,
     /// The disc with the patches being made (mods.rs).
     Building,
+    /// Before a copy of the saves is restored (saves.rs).
+    Restore,
 }
 
 struct Running {
@@ -244,6 +262,7 @@ impl LauncherView {
         if self.ra_game().is_some() {
             steps.push(Step::Achievements);
         }
+        steps.push(Step::Backup);
         steps.push(Step::Steam);
         if self.flow.install_step {
             steps.push(Step::Install);
@@ -271,6 +290,7 @@ impl LauncherView {
                 Modal::Login => self.login_acts(),
                 Modal::Uncensored => vec![Act::UncCancel, Act::UncGo],
                 Modal::Building => vec![Act::BuildStop],
+                Modal::Restore => vec![Act::RestoreCancel, Act::RestoreGo],
             };
         }
         if self.flow.launching {
@@ -282,6 +302,8 @@ impl LauncherView {
             Screen::Art => self.art_acts(),
             Screen::Mods => self.mods_acts(),
             Screen::ModsReadme => self.readme_acts(),
+            Screen::Saves => self.saves_acts(),
+            Screen::SavesRestore => self.restore_acts(),
             Screen::Setup => match self.step() {
                 Step::Disc => {
                     let mut acts: Vec<Act> = (0..self.flow.player.discs.len()).map(Act::Disc).collect();
@@ -300,6 +322,7 @@ impl LauncherView {
                 Step::Achievements => vec![Act::Field(Field::RaUser), Act::Field(Field::RaPass), Act::LoginGo, Act::Back, Act::Next],
                 Step::Steam => self.steam_acts(true),
                 Step::Mods => self.setup_mods_acts(),
+                Step::Backup => self.setup_backup_acts(),
                 Step::Install => match self.flow.install.phase {
                     Phase::Ready => vec![Act::Back, Act::Install],
                     Phase::Run => vec![Act::Details, Act::CancelInstall],
@@ -357,6 +380,9 @@ impl LauncherView {
                     self.mods_change(focused.unwrap(), cx);
                 }
             }
+            Nav::Left | Nav::Right if matches!(focused, Some(Act::SavesWhere | Act::SavesWhat)) => {
+                self.saves_change(focused.unwrap(), if input == Nav::Left { -1 } else { 1 });
+            }
             Nav::TabPrev | Nav::TabNext if windowed && self.screen == Screen::Mods => {
                 self.mods_tab_step(if input == Nav::TabPrev { -1 } else { 1 });
             }
@@ -379,6 +405,9 @@ impl LauncherView {
         if matches!(self.screen, Screen::Mods | Screen::ModsReadme | Screen::Setup) && windowed {
             self.mods_follow();
         }
+        if matches!(self.screen, Screen::Saves | Screen::SavesRestore | Screen::Setup) && windowed {
+            self.saves_follow();
+        }
     }
 
     fn flow_back(&mut self, cx: &mut Context<Self>) {
@@ -390,6 +419,7 @@ impl LauncherView {
                 Some(Modal::Login) => Act::LoginCancel,
                 Some(Modal::Uncensored) => Act::UncCancel,
                 Some(Modal::Building) => Act::BuildStop,
+                Some(Modal::Restore) => Act::RestoreCancel,
                 _ => Act::UninstallCancel,
             };
             return self.act(cancel, cx);
@@ -408,6 +438,7 @@ impl LauncherView {
             (Screen::Restamp, ..) => self.restamp_leave(),
             (Screen::Steam, ..) => self.open_more(cx),
             (Screen::Mods | Screen::ModsReadme, ..) => self.mods_back(),
+            (Screen::SavesRestore, ..) => self.restore_leave(),
             _ => self.screen = Screen::Title,
         }
     }
@@ -496,14 +527,27 @@ impl LauncherView {
             | Act::HdDump
             | Act::HdOpen
             | Act::HdChange => self.mods_act(act, cx),
+            Act::SavesOpen(_)
+            | Act::SavesWhere
+            | Act::SavesWhat
+            | Act::SavesCopy
+            | Act::SavesRestore
+            | Act::SavesApply
+            | Act::RestoreItem(_)
+            | Act::RestoreFolder
+            | Act::RestoreBack
+            | Act::RestoreCancel
+            | Act::RestoreGo => self.saves_act(act, cx),
         }
     }
 
     fn go_step(&mut self, step: usize) {
         self.flow.step = step;
         self.flow.act_focus = 0;
-        if self.step() == Step::Mods {
-            self.setup_mods_enter();
+        match self.step() {
+            Step::Mods => self.setup_mods_enter(),
+            Step::Backup => self.backup_enter(),
+            _ => {}
         }
     }
 
@@ -518,6 +562,9 @@ impl LauncherView {
         let t = self.text();
         if self.step() == Step::Disc && !self.flow.player.disc_ok() {
             return self.show_toast(t.choose_disc_first, cx);
+        }
+        if self.step() == Step::Backup {
+            self.saves_apply(cx);
         }
         if self.flow.step + 1 < self.steps().len() {
             return self.go_step(self.flow.step + 1);
@@ -894,7 +941,7 @@ impl LauncherView {
         if self.ra_game().is_some() {
             menu.push(MenuItem::Achievements);
         }
-        menu.extend([MenuItem::More, MenuItem::Quit]);
+        menu.extend([MenuItem::Saves, MenuItem::More, MenuItem::Quit]);
         let focused = self.menu.get(self.menu_focus).copied();
         self.menu = menu;
         self.menu_focus = focused.and_then(|f| self.menu.iter().position(|&m| m == f)).unwrap_or(0);
@@ -1013,6 +1060,7 @@ impl LauncherView {
             24..=27 => self.show_steam_state(n),
             28..=29 => self.show_art_state(n),
             30..=35 => self.show_mods_state(n, cx),
+            36..=40 => self.show_saves_state(n),
             _ => {}
         }
     }

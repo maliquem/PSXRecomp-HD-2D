@@ -21,7 +21,9 @@
 //!                                 28 Launcher art, 29 with made-up SteamGridDB art picked,
 //!                                 30 Mods (patches), 31 Mods (a made-up texture pack),
 //!                                 32 the Uncensored question, 33 the patched disc being made,
-//!                                 34 the patches' read-me, 35 the setup's Mods step
+//!                                 34 the patches' read-me, 35 the setup's Mods step,
+//!                                 36 Saves & backup with made-up clouds, 37 the folders moving,
+//!                                 38 the copies, 39 the Restore question, 40 the setup's Backup step
 //!   --updated                     what the update opens the launcher again with
 //!   --keys a,b,c                  up down left right confirm back tabprev tabnext manual start
 //!   --dry-run                     never write the player's files; --shot and --state
@@ -44,6 +46,7 @@ mod options;
 mod pad;
 mod platform;
 mod player;
+mod saves;
 mod ra;
 mod steam;
 mod selftest;
@@ -61,7 +64,6 @@ use ui::text::Lang;
 use ui::LauncherView;
 
 #[derive(Default)]
-#[allow(dead_code)] // --cloud-home is read by the Saves window, which comes next
 struct Args {
     play: bool,
     install: Option<PathBuf>,
@@ -111,8 +113,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => args.shot = Some(value()?.into()),
             "--state" => {
                 args.state = value()?.parse().context("--state")?;
-                if args.state > 35 {
-                    bail!("--state {}: use 0 to 35", args.state);
+                if args.state > 40 {
+                    bail!("--state {}: use 0 to 40", args.state);
                 }
             }
             "--keys" => args.keys = value()?.split(',').filter(|k| !k.is_empty()).map(parse_nav).collect::<Result<_>>()?,
@@ -212,12 +214,14 @@ fn start(cx: &mut App, game: game::GameConfig, game_dir: &std::path::Path, args:
     let lang = args.lang;
     let update_api = args.update_api.clone();
     let steam_root = args.steam_root.clone();
+    let cloud_home = args.cloud_home.clone();
     let player = player::Player::open(&game, game_dir, args.dry_run);
     let (window, view) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut view = LauncherView::new(game, player, lang, window, cx);
             view.set_update_api(update_api);
             view.steam.root = steam_root;
+            view.saves.cloud_home = cloud_home;
             if !hidden {
                 ui::listen_pad(pad::start(), window, cx);
             }
