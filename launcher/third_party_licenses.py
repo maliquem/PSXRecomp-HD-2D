@@ -35,7 +35,9 @@ LICENCE_NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRI
 
 
 def licence_files(folder: pathlib.Path) -> list[pathlib.Path]:
-    return sorted(p for p in folder.iterdir() if p.is_file() and p.name.upper().startswith(LICENCE_NAMES))
+    # a few bytes are a symlink kept as text (plotters' LICENSE is "../LICENSE"), not a licence
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and p.name.upper().startswith(LICENCE_NAMES) and p.stat().st_size >= 64)
 
 
 def section(title: str, files: list[pathlib.Path], fallback: str = "") -> str:
@@ -74,18 +76,23 @@ def main() -> int:
     for pkg in sorted((packages[i] for i in linked), key=lambda p: (p["name"], p["version"])):
         folder = pathlib.Path(pkg["manifest_path"]).parent
         files = licence_files(folder)
-        if pkg.get("license_file"):
+        if pkg.get("license_file") and (folder / pkg["license_file"]).stat().st_size >= 64:
             files = sorted(set(files) | {folder / pkg["license_file"]})
         body = "\n\n".join(f.read_text(encoding="utf-8", errors="replace").strip() for f in files) or (
             f"Licence: {pkg.get('license')} (the crate ships no licence file; the standard texts are at the end)\n"
             f"Copyright: {', '.join(pkg.get('authors') or ['its authors'])}")
         groups.setdefault(body, []).append(f"{pkg['name']} {pkg['version']} ({pkg.get('license') or 'see text'})")
+    short = [names[0] for body, names in groups.items() if len(body) < 64]
+    if short:
+        sys.exit(f"licence text too short to be one: {short}")
     for body, names in groups.items():
         out.append(f"{'=' * 78}\n{chr(10).join(names)}\n{'=' * 78}\n\n{body}\n\n")
 
     # where build.rs unpacked it (PSX_LIBWEBP_SOURCE_DIR when the build was given one); the newest build
     webp = [pathlib.Path(os.environ["PSX_LIBWEBP_SOURCE_DIR"])] if os.environ.get("PSX_LIBWEBP_SOURCE_DIR") else \
-        sorted(args.target_dir.glob("**/build/psxrecomp-launcher-*/out/libwebp/src/libwebp-*"), key=lambda p: p.stat().st_mtime)
+        sorted([*args.target_dir.glob("release/build/psxrecomp-launcher-*/out/libwebp/src/libwebp-*"),
+                *args.target_dir.glob("*/release/build/psxrecomp-launcher-*/out/libwebp/src/libwebp-*")],
+               key=lambda p: p.stat().st_mtime)
     if not webp:
         sys.exit(f"libwebp is not unpacked under {args.target_dir}: build the launcher first")
     out.append(section("libwebp (decoder)", licence_files(webp[-1])))

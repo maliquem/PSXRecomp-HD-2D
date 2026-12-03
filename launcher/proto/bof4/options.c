@@ -4,6 +4,7 @@
 #include "launcher_options.h"
 #include "bof4_options.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -43,13 +44,15 @@ static const struct { const char *key, *name; const char *const *rows; int n; } 
     {"effects", "Effects", k_effects, N(k_effects)},   {"lights", "Lights", k_lights, N(k_lights)},
     {"filter", "Filters", k_filter, N(k_filter)},
 };
-static int s_rows[N(k_tabs)][8];
+static int s_rows[N(k_tabs)][16];
 
 int lo_tab_count(void) { return N(k_tabs); }
 const char *lo_tab_key(int t) { return t >= 0 && t < N(k_tabs) ? k_tabs[t].key : ""; }
 const char *lo_tab_name(int t) { return t >= 0 && t < N(k_tabs) ? k_tabs[t].name : ""; }
 int lo_tab_rows(int t, const int **rows) {
     if (t < 0 || t >= N(k_tabs)) { *rows = NULL; return 0; }
+    assert(k_tabs[t].n <= N(s_rows[0]) && "more rows than s_rows holds");
+    if (k_tabs[t].n > N(s_rows[0])) { *rows = NULL; return 0; }
     for (int r = 0; r < k_tabs[t].n; r++) {
         const char *k = k_tabs[t].rows[r];
         s_rows[t][r] = !strcmp(k, ROW_LOOK) ? LO_ROW_LOOK : !strcmp(k, ROW_PROFILE) ? LO_ROW_PROFILE

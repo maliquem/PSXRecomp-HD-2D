@@ -1,6 +1,6 @@
 # Plano: launcher único em Rust + GPUI
 
-Status: proposta, aguardando aprovação da dona (2026-11-26). Nada foi portado.
+Status (2026-12-02): etapas 1 a 7 feitas em ramos. Próximo passo: o OK dela para juntar este ramo no comum e os ramos `feature/launcher-gpui` do BoF4, WA2 e FM2 nos masters, subindo o submódulo `psxrecomp` de cada jogo.
 
 Uma base de código só, com o mesmo comportamento e as mesmas telas, de onde
 cada jogo monta e entrega o seu próprio exe de launcher, com nome, ícone,
@@ -547,6 +547,21 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    O launcher C++ de cada jogo só sai do repositório dele quando os scripts de
    teste daquele jogo passarem com o novo. Manuais do jogador (en/pt, com e sem
    imagens) atualizados no mesmo commit da troca.
+   *Feito (2026-12-02), em ramos `feature/launcher-gpui` de cada jogo, sem junção
+   (ela decide):* framework com `psxrecomp_add_launcher` (`cmake/psx_launcher.cmake`:
+   cargo MSVC, `VERSION`, ícone e VERSIONINFO pelo `[game] icon`, Rewind no F8 com
+   `PSX_HAS_RBENGINE_SNAP`, `<destino>/launcher/THIRD_PARTY.txt` pelo
+   `launcher/third_party_licenses.py`). BoF4 (`K:\src\bof4-launcher-gpui`): toml e
+   adaptadores em `launcher/`, `bof4_hackdisc.exe` mantido (só com o que ele usa),
+   manual en/pt (teclas, Arte do launcher, cópias dos saves, Mods), regras e guia;
+   launcher C++ e PixelifySans fora. Testado no build do jogo (`K:\src\b4l`):
+   selftests disc, controls e hacks build, fotos de título, Configurações,
+   Controles, Manual, Mods, Saves e Arte em pt/en. WA2 (`K:\src\wa2-launcher-gpui`)
+   e FM2 (`K:\src\fm2-launcher-gpui`): mesma troca; WA2 passa a montar o launcher
+   pelo build raiz (`WA2_LAUNCHER`), FM2 ganha o primeiro (`FM2_LAUNCHER`, serial
+   SLPM-87331, Mode com 2 valores no `fm2_options.c`). Os submódulos `psxrecomp`
+   dos jogos só sobem depois do framework juntado; até lá o build usa
+   `-DPSXRECOMP_ROOT=<worktree do framework>`. FM2 segue sem manual do jogador.
 
 ---
 

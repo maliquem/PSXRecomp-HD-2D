@@ -289,7 +289,7 @@ int lc_face_press(int tab, int r, const char *button) {
     const Row *w = row(tab, r);
     if (!w || !w->r || w->r->kind != BOF4_R_FACE || !button) return 0;
     for (int to = 0; to < BOF4_PH_COUNT; to++)
-        if (!strcmp(bof4_ph_sdl[to], button)) {   /* screens.cpp cap_button: the two buttons swap jobs */
+        if (!strcmp(bof4_ph_sdl[to], button)) {   /* the two buttons swap jobs */
             const int job = s_fn[w->r->arg];
             s_fn[w->r->arg] = s_fn[to];
             s_fn[to] = job;
