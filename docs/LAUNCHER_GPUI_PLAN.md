@@ -562,6 +562,7 @@ Cada etapa termina com o teste dela passando e as telas conferidas por foto
    SLPM-87331, Mode com 2 valores no `fm2_options.c`). Os submódulos `psxrecomp`
    dos jogos só sobem depois do framework juntado; até lá o build usa
    `-DPSXRECOMP_ROOT=<worktree do framework>`. FM2 segue sem manual do jogador.
+   Revisão (/analise) dos três feita e corrigida: framework 15f16fa0, WA2 65648a77, FM2 b866440.
 
 ---
 
