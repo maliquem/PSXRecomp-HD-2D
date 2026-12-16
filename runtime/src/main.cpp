@@ -3166,6 +3166,11 @@ extern "C" void present_shot_done(int ok)
     s_present_shot_ok.store(ok ? 1 : 0, std::memory_order_release);
     s_present_shot_seq.fetch_add(1, std::memory_order_release);
 }
+static bool present_shot_is_pending(void)
+{
+    std::lock_guard<std::mutex> lk(s_present_shot_mtx);
+    return s_present_shot_pending;
+}
 
 extern "C" int present_shot_seq(void) { return s_present_shot_seq.load(std::memory_order_acquire); }
 extern "C" int present_shot_ok(void)  { return s_present_shot_ok.load(std::memory_order_acquire); }
@@ -10433,6 +10438,71 @@ static bool local_mouse_live(int override_word) {
     return pad_ext_live(&g) != 0;
 }
 
+static int turbo_preview_scale_cfg(void) {
+    static int s_cfg = -1;
+    if (s_cfg < 0) {
+        const char *e = std::getenv("PSX_TURBO_PREVIEW_SCALE");
+        int v = (e && e[0]) ? std::atoi(e) : 2;
+        s_cfg = (v <= 0) ? 0 : (v > GL_MAX_INTERNAL_SCALE ? GL_MAX_INTERNAL_SCALE : v);
+    }
+    return s_cfg;
+}
+/* Temporarily steps internal scale down during explicit manual/benchmark
+ * fast-forward (PSX_TURBO_PREVIEW_SCALE, default 2 = 480p; 0 = off) and
+ * restores the exact pre-turbo scale before the first 1x frame presents. */
+static void turbo_preview_scale_update(bool explicit_ff) {
+    static int s_saved_scale = 0;
+    static int s_enabled_dyn = 0;
+    static int s_unavail = 0;
+    const int target = turbo_preview_scale_cfg();
+    if (!explicit_ff && s_saved_scale == 0) return;
+    int dbg_turbo = 0;
+#ifndef PSX_NO_DEBUG_TOOLS
+    dbg_turbo = debug_server_turbo_enabled();
+#endif
+    const bool want = explicit_ff && target > 0 && !s_unavail && g_gl_active && !g_headless &&
+                      psx_turbo_shortcuts_allowed() && !psx_netplay_active() && !dbg_turbo &&
+                      !present_shot_is_pending();
+    if (want) {
+        if (s_saved_scale == 0) {
+            GlDynresStats st;
+            gl_renderer_dynres_stats(&st);
+            if (st.level > target) {
+                if (st.ceiling < 2) {
+                    gl_renderer_set_dynamic_resolution(1);
+                    gl_renderer_dynres_stats(&st);
+                    if (st.ceiling < 2) {
+                        gl_renderer_set_dynamic_resolution(0);
+                        s_unavail = 1;
+                        return;
+                    }
+                    s_enabled_dyn = 1;
+                }
+                if (st.level > target) {
+                    const int saved = st.level;
+                    if (gl_renderer_step_internal_scale_now(target)) {
+                        s_saved_scale = saved;
+                    } else if (s_enabled_dyn) {
+                        s_enabled_dyn = 0;
+                        gl_renderer_set_dynamic_resolution(0);
+                        s_unavail = 1;
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if (s_saved_scale > 0) {
+        const int restore = s_saved_scale;
+        s_saved_scale = 0;
+        (void)gl_renderer_step_internal_scale_now(restore);
+        if (s_enabled_dyn) {
+            s_enabled_dyn = 0;
+            if (!g_dynres.active) gl_renderer_set_dynamic_resolution(0);
+        }
+    }
+}
+
 static NetplayVblankEpilogue sdl_vblank_present_body(void) {
     NetplayVblankEpilogue ep{};
     /* Guest quantum for this vblank is complete. Drop top-level-resume armed
@@ -10919,6 +10989,7 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
     }
 
     if (g_headless) {
+        turbo_preview_scale_update(false);
 #ifndef PSX_NO_DEBUG_TOOLS
         headless_present_image_ring_capture();
 #endif
@@ -10933,6 +11004,7 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
      * presentation and wall-clock pacing. */
 #ifndef PSX_NO_DEBUG_TOOLS
     if (debug_server_turbo_enabled()) {
+        turbo_preview_scale_update(false);
         s_presentation_fast_forward = 1;
         ep.skip_pace = 1;
         return ep;
@@ -10985,6 +11057,7 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
             const int present_every = (mult < 0) ? 4 : (mult <= 4 ? 2 : 4);
             manual_turbo_active = true;
             s_presentation_fast_forward = 1;
+            turbo_preview_scale_update(true);
             if (!turbo_was_down && !g_manual_turbo_latched) {
                 char msg[40];
                 if (mult < 0)
@@ -11063,6 +11136,7 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
             s_turbo_next_present = 0;
             s_turbo_last_present = 0;
             s_turbo_min_skip_holding = 0;
+            turbo_preview_scale_update(g_turbo_benchmark_mode != 0);
             if (turbo_was_down)
                 apply_present_cadence();   /* the screen's own swap interval again */
             turbo_was_down = 0;
