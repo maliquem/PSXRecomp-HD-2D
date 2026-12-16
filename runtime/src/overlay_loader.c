@@ -2815,13 +2815,13 @@ static void init_callbacks(void) {
         /* ABI v33: Direct PGXP fast-state & mask pointers for Tier-1 shards. */
         {
             extern struct PGXPFast   g_pgxp_fast;
-            extern struct PGXPValue  g_pgxp_gpr[34];
-            extern struct PGXPScalar g_pgxp_gpr_s[34];
+            extern struct PGXPValue  g_pgxp_gpr;
+            extern struct PGXPScalar g_pgxp_gpr_s;
             extern uint32_t          g_pgxp_alu_mask;
             extern uint32_t          g_pgxp_mem_skip;
             s_callbacks.pgxp_fast_ptr     = &g_pgxp_fast;
-            s_callbacks.pgxp_gpr_ptr      = g_pgxp_gpr;
-            s_callbacks.pgxp_gpr_s_ptr    = g_pgxp_gpr_s;
+            s_callbacks.pgxp_gpr_ptr      = &g_pgxp_gpr;
+            s_callbacks.pgxp_gpr_s_ptr    = &g_pgxp_gpr_s;
             s_callbacks.pgxp_alu_mask_ptr = &g_pgxp_alu_mask;
             s_callbacks.pgxp_mem_skip_ptr = &g_pgxp_mem_skip;
         }

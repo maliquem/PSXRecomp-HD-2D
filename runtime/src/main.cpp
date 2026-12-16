@@ -57,6 +57,8 @@ extern "C" void psx_gpu_set_pgxp_idle_hold(int vblanks); /* [runtime] pgxp_idle_
 /* memory.c's last-word-store record for the idle-loop detector. */
 extern "C" int g_psx_track_last_store;
 extern "C" void gpu_draw_skip_vblank(int fast_forward);
+extern "C" void gpu_draw_skip_counts(uint64_t *skipped, uint64_t *drawn, uint64_t *prims);
+extern "C" uint64_t gpu_draw_skip_pgxp_frames(void);
 extern "C" uint32_t g_guest_last_store_addr, g_guest_last_store_val;
 #include "overlay_backend.h"
 #include "gpu.h"
@@ -5171,6 +5173,13 @@ struct RuntimePerfSnapshot {
     uint32_t capture_triggers = 0;
     uint64_t capture_last_dispatch_delta = 0;
     int capture_overlays = 0;
+    uint64_t draw_skip_frames = 0;
+    uint64_t draw_skip_drawn = 0;
+    uint64_t draw_skip_prims = 0;
+    uint64_t draw_skip_pgxp_frames = 0;
+    uint64_t turbo_present_shown = 0;
+    uint64_t turbo_present_partial = 0;
+    uint64_t turbo_present_waits = 0;
 };
 
 struct RuntimePerfState {
@@ -5275,6 +5284,9 @@ static RuntimePerfSnapshot runtime_perf_snapshot(uint64_t now) {
     overlay_autocapture_get_status(&capture_enabled, &s.capture_triggers,
                                    &s.capture_last_dispatch_delta);
     s.capture_overlays = overlay_capture_count();
+    gpu_draw_skip_counts(&s.draw_skip_frames, &s.draw_skip_drawn, &s.draw_skip_prims);
+    s.draw_skip_pgxp_frames = gpu_draw_skip_pgxp_frames();
+    psx_turbo_present_counts(&s.turbo_present_shown, &s.turbo_present_partial, &s.turbo_present_waits);
     return s;
 }
 
@@ -5304,7 +5316,10 @@ static void runtime_perf_bench_tick(uint64_t now) {
         "overlay_invalidations=+%u overlay_unregistered=+%u "
         "overlay_stale=+%llu overlay_revalidations=+%u "
         "capture_triggers=+%u capture_overlays=+%d "
-        "capture_last_dispatch_delta=%llu\n",
+        "capture_last_dispatch_delta=%llu "
+        "draw_skip_frames=+%llu draw_skip_drawn=+%llu draw_skip_prims=+%llu "
+        "draw_skip_pgxp_frames=+%llu turbo_shown=+%llu turbo_partial=+%llu "
+        "turbo_waits=+%llu\n",
         (unsigned long long)start.frame, (unsigned long long)end.frame,
         (unsigned long long)(end.frame - start.frame),
         runtime_perf_ticks_ms(end.counter - start.counter),
@@ -5323,7 +5338,14 @@ static void runtime_perf_bench_tick(uint64_t now) {
         end.overlay_revalidations - start.overlay_revalidations,
         end.capture_triggers - start.capture_triggers,
         end.capture_overlays - start.capture_overlays,
-        (unsigned long long)end.capture_last_dispatch_delta);
+        (unsigned long long)end.capture_last_dispatch_delta,
+        (unsigned long long)(end.draw_skip_frames - start.draw_skip_frames),
+        (unsigned long long)(end.draw_skip_drawn - start.draw_skip_drawn),
+        (unsigned long long)(end.draw_skip_prims - start.draw_skip_prims),
+        (unsigned long long)(end.draw_skip_pgxp_frames - start.draw_skip_pgxp_frames),
+        (unsigned long long)(end.turbo_present_shown - start.turbo_present_shown),
+        (unsigned long long)(end.turbo_present_partial - start.turbo_present_partial),
+        (unsigned long long)(end.turbo_present_waits - start.turbo_present_waits));
     std::fflush(stdout);
     g_runtime_perf.bench_reported = true;
 }

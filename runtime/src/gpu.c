@@ -9523,10 +9523,17 @@ void gpu_draw_skip_vblank(int fast_forward) {
     pgxp_idle_vblank();
     if (!fast_forward) {
         s_draw_skip = 0; s_draw_skip_shown_dropped = 0; s_draw_skip_plan = 0;
+        s_draw_skip_vblanks = 0;
         draw_skip_hold(0);
         return;
     }
-    if ((s_draw_skip || s_draw_skip_plan) && ++s_draw_skip_vblanks > 4) {
+    static int s_flip_timeout = -1;
+    if (s_flip_timeout < 0) {
+        const char *e = getenv("PSX_TURBO_FLIP_TIMEOUT");
+        int v = (e && e[0]) ? atoi(e) : 16;
+        s_flip_timeout = (v >= 1) ? v : 16;
+    }
+    if ((s_draw_skip || s_draw_skip_plan) && ++s_draw_skip_vblanks > s_flip_timeout) {
         s_draw_skip = 0; s_draw_skip_plan = 0;
         draw_skip_hold(0);
     }
