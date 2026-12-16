@@ -58,12 +58,12 @@ Kind classify(const std::string& n) {
         "psx_ws_screen_x_bound", "psx_ws_depth_bound", "psx_ws_plane_nx",
         "psx_ws_xclip_bound", "psx_ws_angle_widen", "psx_ws_masked_reject",
         "psx_ws_nclip_branch", "psx_ws_aspect_cone_result",
-        "gte_nclip_exact_sign", "psx_game_text_native_ok",
+        "gte_nclip_exact_sign", "psx_game_text_native_ok", "debug_server_log_call_entry",
     };
     static const char* const out_only[] = {
         "psx_muldiv_stall", "psx_muldiv_set", "psx_gte_stall", "psx_gte_read",
         "gte_precision_store_word", "psx_lwl", "psx_lwr", "psx_swl", "psx_swr",
-        "debug_server_cyc_observe", "debug_server_log_call_entry", "psx_ws_sprite_tag",
+        "debug_server_cyc_observe", "psx_ws_sprite_tag",
     };
     static const char* const call_stmt[] = {
         "psx_mod_instruction", "gte_execute", "psx_syscall", "psx_break",
