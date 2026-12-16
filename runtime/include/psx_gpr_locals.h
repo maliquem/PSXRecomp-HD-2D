@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "psx_abi.h"
+#include "psx_fastmem.h"
 #include "psx_runtime.h"
 #include "psx_icache.h"
 #include "psx_cyc.h"
@@ -247,41 +248,63 @@ static inline __attribute__((always_inline)) void psx_ln_publish(uint32_t n) {
     else psx_cyc_charge_edge_slow(n);
 }
 
-/* memory.c psx_store_fast_ptr's answer without the call: main RAM on a page
- * the table marks plain (psx_memory.h g_psx_store_page), or the scratchpad;
- * NULL sends the store down the B2 form, which decides as before. */
+/* memory.c psx_store_fast_ptr's answer without the call: with Fastmem 4 GiB
+ * active, RAM/scratchpad stores write directly through g_psx_fastmem_base +
+ * addr (code/watched pages are PAGE_READONLY and caught by VEH; MMIO/BIOS stay
+ * on the cold user-space path). Fallback uses g_psx_ram / g_psx_scratch. */
 static inline __attribute__((always_inline)) uint8_t* psx_ln_store_ptr(const CPUState* cpu,
                                                                        uint32_t addr, uint32_t size) {
-    if (addr >= 0xC0000000u || (addr & (size - 1u))) return NULL;
-    if (g_psx_mem_gate | (cpu->cop0[12] & 0x10000u)) return NULL;
+    if (PSX_UNLIKELY((addr & (size - 1u)) != 0u)) return NULL;
+    if (PSX_UNLIKELY(g_psx_mem_gate | (cpu->cop0[12] & 0x10000u))) return NULL;
+    uint8_t * const _fm = g_psx_fastmem_base;
+    if (PSX_LIKELY(_fm != NULL)) {
+        if (PSX_LIKELY(psx_fm_is_ram_fast(addr) || psx_fm_is_scratch_fast(addr, size)))
+            return _fm + addr;
+        return NULL;
+    }
+    if (addr >= 0xC0000000u) return NULL;
     const uint32_t phys = addr & 0x1FFFFFFFu;
     if (phys < PSX_MAIN_RAM_WINDOW_BYTES) {
         const uint32_t off = phys & g_psx_ram_mask;
         const uint32_t kind = g_psx_store_page[off >> PSX_STORE_PAGE_SHIFT];
         if (kind == 1u ||
             (kind == 2u && ((g_psx_text_line_bitmap[off >> 11] >> ((off >> 6) & 31u)) & 1u)))
-            return g_psx_ram_arr + off;
+            return g_psx_ram + off;
         return NULL;
     }
     const uint32_t so = phys - (uint32_t)PSX_SCRATCH_PHYS;
-    if (so <= (uint32_t)PSX_SCRATCH_BYTES - size) return g_psx_scratch_arr + so;
+    if (so <= (uint32_t)PSX_SCRATCH_BYTES - size) return g_psx_scratch + so;
     return NULL;
 }
 
 #define PSX_LN_LOAD_(T, name, size, c_ram, c_scr)                                 \
     static inline __attribute__((always_inline)) int name(uint32_t packed, uint32_t addr, T* out, \
                                                           uint32_t* lc) {         \
-        if ((g_ls_mode | g_ds_recording | g_psx_cyc_gate) == 0 && addr < 0xC0000000u) { \
-            const uint32_t phys = addr & 0x1FFFFFFFu;                             \
-            if (phys < 0x00800000u) {                                             \
-                *lc += (c_ram);                                                   \
-                memcpy(out, g_psx_ram_arr + (phys & g_psx_ram_mask), sizeof(T));  \
-                return 1;                                                         \
-            }                                                                     \
-            if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - size) { \
-                *lc += (c_scr);                                                   \
-                memcpy(out, g_psx_scratch_arr + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(T)); \
-                return 1;                                                         \
+        if (PSX_LIKELY((g_ls_mode | g_ds_recording | g_psx_cyc_gate) == 0)) {     \
+            uint8_t * const _fm = g_psx_fastmem_base;                             \
+            if (PSX_LIKELY(_fm != NULL)) {                                        \
+                if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {                       \
+                    *lc += (c_ram);                                               \
+                    memcpy(out, _fm + addr, sizeof(T));                           \
+                    return 1;                                                     \
+                }                                                                 \
+                if (psx_fm_is_scratch_fast(addr, size)) {                         \
+                    *lc += (c_scr);                                               \
+                    memcpy(out, _fm + addr, sizeof(T));                           \
+                    return 1;                                                     \
+                }                                                                 \
+            } else if (addr < 0xC0000000u) {                                      \
+                const uint32_t phys = addr & 0x1FFFFFFFu;                         \
+                if (phys < 0x00800000u) {                                         \
+                    *lc += (c_ram);                                               \
+                    memcpy(out, g_psx_ram + (phys & g_psx_ram_mask), sizeof(T));  \
+                    return 1;                                                     \
+                }                                                                 \
+                if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - size) { \
+                    *lc += (c_scr);                                               \
+                    memcpy(out, g_psx_scratch + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(T)); \
+                    return 1;                                                     \
+                }                                                                 \
             }                                                                     \
         }                                                                         \
         return 0;                                                                 \

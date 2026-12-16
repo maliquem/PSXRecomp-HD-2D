@@ -28,6 +28,7 @@
 
 #include <stdint.h>
 #include "psx_abi.h"
+#include "psx_fastmem.h"
 #include "cpu_state.h"
 #include "psx_cycles.h"
 
@@ -209,18 +210,33 @@ static inline void psx_cyc_charge_edge(uint32_t cycles) {
                                                 uint32_t addr, uint32_t rt,       \
                                                 uint32_t reg_mask) {              \
         (void)rt; (void)reg_mask;                                                 \
-        if (g_ls_mode == 0 && !g_ds_recording && addr < 0xC0000000u) {            \
-            const uint32_t phys = addr & 0x1FFFFFFFu;                             \
-            T v;                                                                  \
-            if (phys < 0x00800000u) {                                             \
-                psx_cyc_charge_edge((packed & 3u) + 5u);                          \
-                memcpy(&v, g_psx_ram + (phys & g_psx_ram_mask), sizeof(v));       \
-                return v;                                                         \
-            }                                                                     \
-            if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - size) { \
-                psx_cyc_charge_edge((packed >> 8) & 0xFFu);                       \
-                memcpy(&v, g_psx_scratch + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(v)); \
-                return v;                                                         \
+        if (PSX_LIKELY((g_ls_mode | g_ds_recording) == 0)) {                      \
+            uint8_t * const _fm = g_psx_fastmem_base;                             \
+            if (PSX_LIKELY(_fm != NULL)) {                                        \
+                T v;                                                              \
+                if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {                       \
+                    psx_cyc_charge_edge((packed & 3u) + 5u);                      \
+                    memcpy(&v, _fm + addr, sizeof(v));                            \
+                    return v;                                                     \
+                }                                                                 \
+                if (psx_fm_is_scratch_fast(addr, size)) {                         \
+                    psx_cyc_charge_edge((packed >> 8) & 0xFFu);                   \
+                    memcpy(&v, _fm + addr, sizeof(v));                            \
+                    return v;                                                     \
+                }                                                                 \
+            } else if (addr < 0xC0000000u) {                                      \
+                const uint32_t phys = addr & 0x1FFFFFFFu;                         \
+                T v;                                                              \
+                if (phys < 0x00800000u) {                                         \
+                    psx_cyc_charge_edge((packed & 3u) + 5u);                      \
+                    memcpy(&v, g_psx_ram + (phys & g_psx_ram_mask), sizeof(v));   \
+                    return v;                                                     \
+                }                                                                 \
+                if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - size) { \
+                    psx_cyc_charge_edge((packed >> 8) & 0xFFu);                   \
+                    memcpy(&v, g_psx_scratch + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(v)); \
+                    return v;                                                     \
+                }                                                                 \
             }                                                                     \
         }                                                                         \
         return (T)psx_blk_load_slow(packed, cpu, addr, size, 2u);                 \
@@ -231,17 +247,31 @@ PSX_BLK_LOAD_EDGE(uint8_t,  psx_blk_load_byte, 1u)
 #undef PSX_BLK_LOAD_EDGE
 static PSX_EDGE_ALWAYS_INLINE uint32_t psx_blk_lwc2_read_edge(uint32_t packed, CPUState* cpu,
                                                               uint32_t addr) {
-    if (g_ls_mode == 0 && !g_ds_recording && addr < 0xC0000000u) {
-        const uint32_t phys = addr & 0x1FFFFFFFu;
-        uint32_t v;
-        if (phys < 0x00800000u) {
-            psx_cyc_charge_edge((packed & 3u) + 4u);
-            memcpy(&v, g_psx_ram + (phys & g_psx_ram_mask), sizeof(v));
-            return v;
-        }
-        if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - 4u) {
-            memcpy(&v, g_psx_scratch + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(v));
-            return v;
+    if (PSX_LIKELY((g_ls_mode | g_ds_recording) == 0)) {
+        uint8_t * const _fm = g_psx_fastmem_base;
+        if (PSX_LIKELY(_fm != NULL)) {
+            uint32_t v;
+            if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+                psx_cyc_charge_edge((packed & 3u) + 4u);
+                memcpy(&v, _fm + addr, sizeof(v));
+                return v;
+            }
+            if (psx_fm_is_scratch_fast(addr, 4u)) {
+                memcpy(&v, _fm + addr, sizeof(v));
+                return v;
+            }
+        } else if (addr < 0xC0000000u) {
+            const uint32_t phys = addr & 0x1FFFFFFFu;
+            uint32_t v;
+            if (phys < 0x00800000u) {
+                psx_cyc_charge_edge((packed & 3u) + 4u);
+                memcpy(&v, g_psx_ram + (phys & g_psx_ram_mask), sizeof(v));
+                return v;
+            }
+            if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - 4u) {
+                memcpy(&v, g_psx_scratch + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(v));
+                return v;
+            }
         }
     }
     return psx_blk_load_slow(packed, cpu, addr, 4u, 1u);

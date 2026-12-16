@@ -113,6 +113,7 @@ extern "C" uint32_t g_guest_last_store_addr, g_guest_last_store_val;
 #include "audio_trace.h"
 #include "audio_turbo.h"
 #include "spu_thread.h"
+#include "psx_fastmem.h"
 #include "audio_music.h"
 #include "spu_shadow.h"
 
@@ -4783,6 +4784,7 @@ static void shutdown_runtime(void) {
     if (s_drc_ready) { rab_free(&s_drc); s_drc_ready = false; }
     close_controller();
     debug_server_shutdown();
+    psx_fastmem_shutdown();
 }
 
 /* Tear down the game window/GL/audio after a lobby soft-return. Leaves SDL

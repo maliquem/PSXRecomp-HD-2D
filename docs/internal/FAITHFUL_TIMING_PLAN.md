@@ -213,6 +213,13 @@ on a fixed region -> next.
 
 ## 5. Status / Log (update every session)
 
+- **2026-12-15 — Turbo Multicore & Performance Campaign Stage 3 (Windows 4 GiB Fastmem + VEH).**
+  - Added `runtime/include/psx_fastmem.h` and `runtime/src/fastmem_win.c` using dynamically resolved `VirtualAlloc2` / `MapViewOfFile3` / `UnmapViewOfFile2` over a shared `CreateFileMappingW` section with separate always-`PAGE_READWRITE` host views (`g_psx_ram_host_rw` / `g_psx_scratch_host_rw`) for DMA/emulator loads.
+  - Mapped KUSEG/KSEG0/KSEG1 RAM (4x 2 MiB mirrors or 1x 8 MiB remap via `psx_fastmem_set_ram_size`) and KUSEG/KSEG0 Scratchpad (with MMIO pages `0x1F801xxx` strictly `PAGE_NOACCESS` and KSEG1 `0xBF800000` unmapped).
+  - Hybrid 2-op user-space filter (`psx_fm_is_ram_fast` / `psx_fm_is_scratch_fast`) in `psx_edge.h` and `psx_gpr_locals.h` keeps MMIO/BIOS out of VEH completely; VEH handles only `PAGE_READONLY` SMC code-page writes (invalidate + unprotect + retry) and `COP0 Status.IsC == 1` write discard (x86-64 `MOV` length decode + `Rip` advance, KSEG1 untouched).
+  - Wired into `memory.c` (`memory_init`, `psx_store_pages_forget_all`) and `main.cpp` (`psx_fastmem_shutdown`), with `PSX_FASTMEM=0` kill-switch cleanly falling back to software arrays.
+  - Verification: `FASTMEM_WIN_TEST` 7/7 PASS (`code_faults=1`, `isc_faults=1`), 8/8 CTest parity gates PASS, TinyCC (`tcc.exe`) PASS with `psx_fastmem.h`, `PSX_FASTMEM=0` OpenBIOS boot PASS; 1x OpenBIOS paired A/B `2943.352ms -> 2937.814ms (+0.19%)`.
+
 - **2026-12-15 — Turbo Multicore & Performance Campaign Stage 2 (`PSX_PRESERVE_MOST` ABI + `psx_edge.h` forward-edge trim).**
   - Added C11/TinyCC-safe `runtime/include/psx_abi.h` (`PSX_PRESERVE_MOST`, `PSX_COLD_HELPER`, `PSX_LIKELY`, `PSX_UNLIKELY`, guarded by `defined(__clang__) && defined(__x86_64__) && !defined(__TINYC__)`).
   - Annotated cold helpers with `PSX_COLD_HELPER`: `psx_ln_{load_word,load_half,load_byte,lwc2,store_word,store_half,store_byte,edge}_cold`, `psx_cyc_charge_edge_slow`, `psx_blk_load_slow`, `psx_icache_fetch_miss`, plus ABI-safe `preserve_most` wrappers `psx_slice_block_cold` and `psx_pgxp_*_pm` (keeping `OverlayCallbacks.slice_block` and `PGXPHooks` on standard C ABI).

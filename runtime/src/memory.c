@@ -27,6 +27,7 @@
 #include "psx_cycles.h"
 #include "psx_icache.h"
 #include "psx_memory.h"
+#include "psx_fastmem.h"
 #include "pgxp.h"
 #include "render_pass.h"
 #include "render_pass_plan.h"
@@ -60,9 +61,9 @@ static int rp_mod_journal(uint8_t *base, uint32_t page_base, uint32_t off,
  * part of any savestate. */
 #define PSX_MEM_TAIL_GUARD 4u
 uint8_t g_psx_ram_arr[RAM_SIZE + PSX_MEM_TAIL_GUARD];
-static uint8_t *const ram = g_psx_ram_arr;
+static uint8_t *ram = g_psx_ram_arr;
 uint8_t g_psx_scratch_arr[SCRATCHPAD_SIZE + PSX_MEM_TAIL_GUARD];
-static uint8_t *const scratchpad = g_psx_scratch_arr;
+static uint8_t *scratchpad = g_psx_scratch_arr;
 static uint8_t bios_rom[BIOS_ROM_SIZE + PSX_MEM_TAIL_GUARD];
 static uint8_t mod_memory[MOD_MEMORY_SIZE];
 static uint32_t mod_memory_used;
@@ -1471,6 +1472,25 @@ uint32_t memory_get_bios_checksum(void) { return s_bios_checksum; }
 
 static uint32_t psx_mem_gate_flags(void);   /* below, with psx_store_fast_ptr */
 extern int g_psx_store_page_audit;            /* below, with psx_store_page_kind */
+static void fastmem_on_code_write(uint32_t guest_addr) {
+    const uint32_t off = (guest_addr & 0x1FFFFFFFu) & g_psx_ram_mask;
+    if (off < DIRTY_RAM_KERNEL_TRACK_BYTES) {
+        dirty_ram_mark_kernel_write(off);
+    } else {
+        dirty_ram_mark_page(off);
+    }
+    if (text_ref_image && off >= text_ref_lo && off < text_ref_hi) {
+        const uint32_t pg = off >> DIRTY_RAM_PAGE_SHIFT;
+        text_modified_bitmap[pg >> 5] |= (1u << (pg & 31u));
+        text_line_mark(off);
+    }
+    g_psx_store_page[off >> PSX_STORE_PAGE_SHIFT] = 0u;
+}
+
+static void fastmem_on_isc_write(uint32_t guest_addr) {
+    psx_icache_isc_store(cache_ctrl, guest_addr, 0u);
+}
+
 void memory_init(const char* bios_path) {
     g_psx_mem_gate_value = psx_mem_gate_flags;
     {
@@ -1479,6 +1499,14 @@ void memory_init(const char* bios_path) {
     }
     psx_store_pages_forget_all();
     psx_ram_apply_size_request();
+    if (psx_fastmem_init(g_psx_ram_size)) {
+        ram = g_psx_ram = g_psx_ram_host_rw;
+        scratchpad = g_psx_scratch = g_psx_scratch_host_rw;
+        psx_fastmem_set_callbacks(fastmem_on_code_write, fastmem_on_isc_write);
+    } else {
+        ram = g_psx_ram = g_psx_ram_arr;
+        scratchpad = g_psx_scratch = g_psx_scratch_arr;
+    }
     memset(ram, 0, RAM_SIZE);
     memset(scratchpad, 0, SCRATCHPAD_SIZE);
     /* Rematch re-enters without process exit — wipe sticky I/O regs that
@@ -2928,7 +2956,18 @@ static uint32_t psx_mem_gate_flags(void) { return psx_mem_gate_value(); }
 /* [perf plan G1] psx_memory.h g_psx_store_page: what the short path below
  * decides for a whole RAM page, for the generated code's inline store. */
 uint8_t g_psx_store_page[PSX_STORE_PAGE_COUNT];
-void psx_store_pages_forget_all(void) { memset(g_psx_store_page, 0, sizeof(g_psx_store_page)); }
+static uint32_t psx_store_page_kind(uint32_t pg);
+void psx_store_pages_forget_all(void) {
+    memset(g_psx_store_page, 0, sizeof(g_psx_store_page));
+    if (g_psx_fastmem_base) {
+        const uint32_t pages = g_psx_ram_size >> PSX_STORE_PAGE_SHIFT;
+        for (uint32_t pg = 0; pg < pages; pg++) {
+            /* Keep kernel/code/watched pages PAGE_READONLY in the Fastmem arena
+             * so guest stores trigger VEH SMC invalidation; data pages stay RW. */
+            psx_fastmem_protect_code_page(pg, psx_store_page_kind(pg) != 1u ? 1 : 0);
+        }
+    }
+}
 /* 1: every aligned store to the page is a plain store here; 2: one is when
  * its text line is already marked (text_line_mark would do nothing); 0:
  * neither (kernel window, executed code, watched overlay page, game text not
