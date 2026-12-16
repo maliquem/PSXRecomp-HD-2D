@@ -2139,6 +2139,8 @@ extern "C" int psx_presentation_fast_forward(void) {
 /* The turbo's next shown frame (wall clock, SDL performance counter); 0 when
  * the turbo is not showing on the clock (sdl_vblank_present_body). */
 static uint64_t      s_turbo_next_present = 0;
+static uint64_t      s_turbo_last_present = 0;
+static int           s_turbo_min_skip_holding = 0;
 extern "C" int gpu_draw_skip_shown_partial(void);   /* gpu.c */
 /* The turbo's shown frames, those still partial (a tenth of a second waited)
  * and the VBlanks a due present waited for a drawn frame (TCP sgl). */
@@ -2147,15 +2149,32 @@ extern "C" void psx_turbo_present_counts(uint64_t *shown, uint64_t *partial, uin
     *shown = s_turbo_presents; *partial = s_turbo_partial_presents; *waits = s_turbo_present_waits;
 }
 static int           s_turbo_clock_present = 0;
+static int turbo_present_hz(void) {
+    static int s_hz = -1;
+    if (s_hz < 0) {
+        const char *e = std::getenv("PSX_TURBO_PRESENT_HZ");
+        int v = (e && e[0]) ? std::atoi(e) : 20;
+        s_hz = (v < 1) ? 1 : (v > 240 ? 240 : v);
+    }
+    return s_hz;
+}
+static int turbo_min_skip(void) {
+    static int s_ms = -1;
+    if (s_ms < 0) {
+        const char *e = std::getenv("PSX_TURBO_MIN_SKIP");
+        int v = (e && e[0]) ? std::atoi(e) : 5;
+        s_ms = (v < 0) ? 0 : (v > 30 ? 30 : v);
+    }
+    return s_ms;
+}
 /* Turbo draw skip (on by default; PSX_TURBO_DRAW_SKIP=0 draws every frame,
  * =force skips three frames in four, turbo or not, to compare the guest):
  * asked by gpu.c at each flip, about the frame `lead` flips after this one
- * (1 when the skip is planned ahead, gpu.c). With lead 0 the frame starting now (t) is on screen from its own flip, about one
- * game frame (d) later, until the next one: [t+d, t+2d). It is drawn when the
- * turbo's next shown frame falls in that window (a fifth of a frame early
- * too, for the error in d) or is already due (a late present waits for a
- * drawn frame on screen: sdl_vblank_present_body), else its drawing is
- * dropped (gpu.c). Never more than 30 dropped in a row. */
+ * (1 when the skip is planned ahead, gpu.c). Tracks skipped and drawn flip
+ * durations in separate EWMAs so fast skipped flips never mask heavy drawn
+ * flips, scheduling one drawn frame per s_turbo_next_present window subject
+ * to PSX_TURBO_MIN_SKIP (with a 100 ms / 10 Hz escape hatch). Never more than
+ * 30 dropped in a row. */
 static int turbo_draw_skip_mode(void) {
     static int s_on = -1;
     if (s_on < 0) {
@@ -2165,36 +2184,73 @@ static int turbo_draw_skip_mode(void) {
     return s_on;
 }
 extern "C" int psx_turbo_skip_next_frame(int lead) {
+    static uint64_t s_last_flip = 0;
+    static double s_skip_ticks = 0.0;
+    static double s_draw_ticks = 0.0;
+    static int s_prev_was_skip = 0;
+    static int s_curr_planned_skip = 0;
+    static int s_run = 0;
+    static uint64_t s_covered = 0;
     const int s_on = turbo_draw_skip_mode();
     if (s_on == 2) {
         static uint32_t s_forced = 0;
         return (++s_forced & 3u) != 0;
     }
-    static uint64_t s_last_flip = 0;
-    static double s_frame_ticks = 0.0;
-    static int s_run = 0;
+    if (!s_on || !s_presentation_fast_forward || !s_turbo_clock_present || s_turbo_next_present == 0) {
+        s_last_flip = 0;
+        s_skip_ticks = 0.0;
+        s_draw_ticks = 0.0;
+        s_prev_was_skip = 0;
+        s_curr_planned_skip = 0;
+        s_run = 0;
+        s_covered = 0;
+        s_turbo_min_skip_holding = 0;
+        return 0;
+    }
     const uint64_t now = SDL_GetPerformanceCounter();
     const double freq = (double)SDL_GetPerformanceFrequency();
-    if (s_last_flip) {
+    if (s_last_flip && now > s_last_flip) {
         const double d = (double)(now - s_last_flip);
-        if (d < freq / 10.0) s_frame_ticks = s_frame_ticks > 0.0 ? s_frame_ticks * 0.75 + d * 0.25 : d;
+        if (d < freq * 0.2) {
+            if (s_prev_was_skip) {
+                s_skip_ticks = s_skip_ticks > 0.0 ? s_skip_ticks * 0.75 + d * 0.25 : d;
+                if (s_draw_ticks <= 0.0) s_draw_ticks = s_skip_ticks * 2.5;
+            } else {
+                s_draw_ticks = s_draw_ticks > 0.0 ? s_draw_ticks * 0.75 + d * 0.25 : d;
+                if (s_skip_ticks <= 0.0) s_skip_ticks = s_draw_ticks * 0.4;
+            }
+        }
     }
     s_last_flip = now;
-    if (!s_on || !s_presentation_fast_forward || !s_turbo_clock_present || s_frame_ticks <= 0.0) {
+    if (lead) s_prev_was_skip = s_curr_planned_skip;
+    if (s_skip_ticks <= 0.0 || s_draw_ticks <= 0.0) {
         s_run = 0;
+        s_curr_planned_skip = 0;
+        if (!lead) s_prev_was_skip = 0;
+        s_turbo_min_skip_holding = 0;
         return 0;
     }
     const double next = (double)s_turbo_next_present, t = (double)now;
-    /* Planned ahead: one frame for each shown one, the first that ends after
-     * it. Overdue, a dropped frame on the way draws again. 1.7: FM2 measured
-     * 1.4 to 2.25; above 2 the frame leaves the screen before the present. */
-    static uint64_t s_covered = 0;
-    const int shown = lead ? next < t + (lead + 1.7) * s_frame_ticks &&
-                                 (next < t ? s_run > 0 : s_turbo_next_present != s_covered)
-                           : next < t || (next >= t + 0.8 * s_frame_ticks && next < t + 2.0 * s_frame_ticks);
-    if (lead && shown) s_covered = s_turbo_next_present;
+    const double t_curr = lead ? (s_prev_was_skip ? s_skip_ticks : s_draw_ticks) : 0.0;
+    const double t_ready = t + t_curr + s_draw_ticks;
+    const int already_covered = (s_covered == s_turbo_next_present);
+    const int inflight_draw = lead && !s_prev_was_skip;
+    const int due = (next <= t_ready + 0.5 * s_skip_ticks);
+    const int overdue_missed = already_covered &&
+                               (t + t_curr >= next) && gpu_draw_skip_shown_partial();
+    const int want_draw = !inflight_draw && ((!already_covered && due) || overdue_missed);
+    const int min_skip = turbo_min_skip();
+    const double max_gap = freq * 0.1;   /* 100 ms escape hatch (>= 10 Hz preview) */
+    const int escape = (s_turbo_last_present != 0) &&
+                       ((t_ready - (double)s_turbo_last_present) >= max_gap);
+    const int can_draw = (s_run >= min_skip) || escape;
+    const int shown = want_draw && can_draw;
     const int skip = !shown && s_run < 30;
+    s_turbo_min_skip_holding = (skip && want_draw && !can_draw) ? 1 : 0;
+    if (!skip) s_covered = s_turbo_next_present;
     s_run = skip ? s_run + 1 : 0;
+    s_curr_planned_skip = skip;
+    if (!lead) s_prev_was_skip = skip;
     return skip;
 }
 /* Mod-owned blend source; reset_mod_owned_presentation() sets VBLANK. */
@@ -10967,7 +11023,8 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
                  * frames a second, the screen stuck while the turbo lasted). */
                 s_turbo_clock_present = 1;
                 const uint64_t now = SDL_GetPerformanceCounter();
-                const uint64_t period = SDL_GetPerformanceFrequency() / 30u;
+                const uint64_t freq = SDL_GetPerformanceFrequency();
+                const uint64_t period = freq / (uint64_t)turbo_present_hz();
                 if (now < s_turbo_next_present) {
                     ep.skip_pace = 1;
                     return ep;  /* drawn, not shown */
@@ -10976,7 +11033,12 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
                  * the next frames draw while the present is due (at most
                  * a tenth of a second, a game that stopped flipping). */
                 if (gpu_draw_skip_shown_partial()) {
-                    if (now - s_turbo_next_present < SDL_GetPerformanceFrequency() / 10u) {
+                    const uint64_t wait_ref = s_turbo_last_present ? s_turbo_last_present : s_turbo_next_present;
+                    if (s_turbo_min_skip_holding && now - wait_ref < freq / 10u) {
+                        ep.skip_pace = 1;
+                        return ep;
+                    }
+                    if (s_turbo_next_present != 0 && now - s_turbo_next_present < freq / 10u) {
                         s_turbo_present_waits++;
                         ep.skip_pace = 1;
                         return ep;
@@ -10984,7 +11046,9 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
                     s_turbo_partial_presents++;
                 }
                 s_turbo_presents++;
-                s_turbo_next_present = (now - s_turbo_next_present < period)
+                s_turbo_last_present = now;
+                s_turbo_min_skip_holding = 0;
+                s_turbo_next_present = (s_turbo_next_present != 0 && now - s_turbo_next_present < period)
                     ? s_turbo_next_present + period : now + period;
             } else {
                 turbo_skip = (turbo_skip + 1) % present_every;
@@ -10996,6 +11060,9 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
         } else {
             turbo_skip = 0;
             s_turbo_clock_present = 0;
+            s_turbo_next_present = 0;
+            s_turbo_last_present = 0;
+            s_turbo_min_skip_holding = 0;
             if (turbo_was_down)
                 apply_present_cadence();   /* the screen's own swap interval again */
             turbo_was_down = 0;
