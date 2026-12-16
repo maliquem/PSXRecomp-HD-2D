@@ -42,6 +42,88 @@ static PGXPValue      *g_ovl_pgxp_gpr_p          = s_ovl_pgxp_gpr_dummy;
 static PGXPScalar     *g_ovl_pgxp_gpr_s_p        = s_ovl_pgxp_gpr_s_dummy;
 static const uint32_t *g_ovl_pgxp_alu_mask_p     = &s_ovl_pgxp_alu_mask_dummy;
 static const uint32_t *g_ovl_pgxp_mem_skip_p     = &s_ovl_pgxp_mem_skip_dummy;
+/* Safe closed defaults for ABI v33 store / I-Cache / load / slice / edge gates. */
+static uint8_t        *s_ovl_fastmem_base_dummy  = NULL;
+static uint8_t        **g_ovl_fastmem_base_p     = &s_ovl_fastmem_base_dummy;
+static uint32_t        s_ovl_cyc_batch_dummy     = 0u;
+static uint32_t        s_ovl_cyc_limit_dummy     = 0u;
+static uint32_t        s_ovl_cyc_gate_dummy      = 32u;
+static uint64_t        s_ovl_cycle_count_dummy   = 0u;
+static uint64_t        s_ovl_next_svc_dummy      = 0u;
+static int             s_ovl_frozen_dummy        = 1;
+static uint32_t       *g_ovl_cyc_batch_p         = &s_ovl_cyc_batch_dummy;
+static uint32_t       *g_ovl_cyc_batch_limit_p   = &s_ovl_cyc_limit_dummy;
+static const uint32_t *g_ovl_cyc_gate_p          = &s_ovl_cyc_gate_dummy;
+static uint64_t       *g_ovl_cycle_count_p       = &s_ovl_cycle_count_dummy;
+static const uint64_t *g_ovl_next_service_cycle_p = &s_ovl_next_svc_dummy;
+static const int      *g_ovl_guest_time_frozen_p = &s_ovl_frozen_dummy;
+static int             s_ovl_ls_mode_dummy       = 1;
+static volatile int    s_ovl_ds_rec_dummy        = 0;
+static int             s_ovl_precise_slice_dummy = 1;
+static const int      *g_ovl_ls_mode_p           = &s_ovl_ls_mode_dummy;
+static const volatile int *g_ovl_ds_recording_p  = &s_ovl_ds_rec_dummy;
+static const int      *g_ovl_precise_slice_p     = &s_ovl_precise_slice_dummy;
+static uint32_t        s_ovl_mem_gate_dummy      = 1u;
+static uint64_t        s_ovl_store_cnt_dummy     = 0u;
+static int             s_ovl_track_store_dummy   = 0;
+static uint32_t        s_ovl_last_st_a_dummy     = 0u;
+static uint32_t        s_ovl_last_st_v_dummy     = 0u;
+static const uint32_t *g_ovl_mem_gate_p          = &s_ovl_mem_gate_dummy;
+static const uint8_t  *g_ovl_store_page_p        = NULL;
+static const uint32_t *g_ovl_text_line_bitmap_p  = NULL;
+static uint64_t       *g_ovl_guest_store_count_p = &s_ovl_store_cnt_dummy;
+static const int      *g_ovl_track_last_store_p  = &s_ovl_track_store_dummy;
+static uint32_t       *g_ovl_last_store_addr_p   = &s_ovl_last_st_a_dummy;
+static uint32_t       *g_ovl_last_store_val_p    = &s_ovl_last_st_v_dummy;
+static void          (*g_ovl_psx_write_word_fn)(uint32_t, uint32_t) = NULL;
+static void          (*g_ovl_psx_write_half_fn)(uint32_t, uint16_t) = NULL;
+static void          (*g_ovl_psx_write_byte_fn)(uint32_t, uint8_t)  = NULL;
+static uint32_t        s_ovl_icache_tv_dummy[1024];
+static uint8_t         s_ovl_icache_skip_dummy   = 0u;
+static const uint32_t *g_ovl_icache_tv_p         = s_ovl_icache_tv_dummy;
+static const uint8_t  *g_ovl_icache_turbo_skip_p = &s_ovl_icache_skip_dummy;
+static uint32_t        s_ovl_u32_one_dummy       = 1u;
+static uint32_t        s_ovl_u32_zero_dummy      = 0u;
+static int             s_ovl_int_one_dummy       = 1;
+static int             s_ovl_int_zero_dummy      = 0;
+static uint32_t        s_ovl_maint_dummy         = 0u;
+static const uint32_t *g_ovl_i_stat_p            = &s_ovl_u32_one_dummy;
+static const uint32_t *g_ovl_i_mask_p            = &s_ovl_u32_one_dummy;
+static uint32_t       *g_ovl_irq_fast_maint_p    = &s_ovl_maint_dummy;
+static const int      *g_ovl_in_exception_p      = &s_ovl_int_zero_dummy;
+static const int      *g_ovl_defer_switch_p      = &s_ovl_int_zero_dummy;
+static const int      *g_ovl_netplay_seen_p      = &s_ovl_int_zero_dummy;
+static const int      *g_ovl_ls_suppress_p       = &s_ovl_int_zero_dummy;
+static const uint32_t *g_ovl_dirty_resume_p      = &s_ovl_u32_zero_dummy;
+static const int      *g_ovl_idle_skip_p         = &s_ovl_int_zero_dummy;
+static const int      *g_ovl_idle_area_count_p   = &s_ovl_int_zero_dummy;
+static const uint32_t *g_ovl_idle_area_sites_p   = &s_ovl_u32_zero_dummy;
+static const int      *g_ovl_in_shadow_p         = &s_ovl_int_one_dummy;
+static const int      *g_ovl_suppress_irq_p      = &s_ovl_int_zero_dummy;
+static const uint32_t *g_ovl_irq_budget_p        = &s_ovl_u32_zero_dummy;
+
+static PSX_COLD_HELPER void ovl_flush_cycles_cold(void) {
+    uint32_t cycles = s_pending_cycles;
+    s_pending_cycles = 0u;
+    if (cycles && g_cbs.cpu_charge) g_cbs.cpu_charge(cycles);
+}
+static inline __attribute__((always_inline)) void ovl_flush_cycles_inline(void) {
+    if (PSX_UNLIKELY(s_pending_cycles != 0u)) ovl_flush_cycles_cold();
+}
+static PSX_COLD_HELPER void ovl_cyc_charge_cold(uint32_t n) {
+    ovl_flush_cycles_inline();
+    if (g_cbs.cpu_charge) g_cbs.cpu_charge(n);
+}
+static inline __attribute__((always_inline)) void ovl_ln_publish(uint32_t n) {
+    const uint32_t prior = *g_ovl_cyc_batch_p, sum = prior + n;
+    if (PSX_LIKELY((*g_ovl_cyc_gate_p == 0u) & (sum >= prior)))
+        *g_ovl_cyc_batch_p = sum;
+    else
+        ovl_cyc_charge_cold(n);
+}
+static inline __attribute__((always_inline)) void ovl_cyc_charge_inline(uint32_t c) {
+    if (c) ovl_ln_publish(c);
+}
 #endif
 
 PSX_OVERLAY_EXPORT int overlay_abi(void) {
@@ -70,6 +152,86 @@ PSX_OVERLAY_EXPORT void overlay_init(const OverlayCallbacks *cbs) {
                                                     : &s_ovl_pgxp_alu_mask_dummy;
     g_ovl_pgxp_mem_skip_p = g_cbs.pgxp_mem_skip_ptr ? g_cbs.pgxp_mem_skip_ptr
                                                     : &s_ovl_pgxp_mem_skip_dummy;
+    g_ovl_fastmem_base_p = g_cbs.fastmem_base_ptr ? g_cbs.fastmem_base_ptr
+                                                  : &s_ovl_fastmem_base_dummy;
+    if (g_cbs.cyc_batch_ptr && g_cbs.cyc_batch_limit_ptr && g_cbs.cyc_gate_ptr &&
+        g_cbs.cycle_count_ptr && g_cbs.next_service_cycle_ptr && g_cbs.guest_time_frozen_ptr) {
+        g_ovl_cyc_batch_p          = g_cbs.cyc_batch_ptr;
+        g_ovl_cyc_batch_limit_p    = g_cbs.cyc_batch_limit_ptr;
+        g_ovl_cyc_gate_p           = g_cbs.cyc_gate_ptr;
+        g_ovl_cycle_count_p        = g_cbs.cycle_count_ptr;
+        g_ovl_next_service_cycle_p = g_cbs.next_service_cycle_ptr;
+        g_ovl_guest_time_frozen_p  = g_cbs.guest_time_frozen_ptr;
+    } else {
+        g_ovl_cyc_batch_p          = &s_ovl_cyc_batch_dummy;
+        g_ovl_cyc_batch_limit_p    = &s_ovl_cyc_limit_dummy;
+        g_ovl_cyc_gate_p           = &s_ovl_cyc_gate_dummy;
+        g_ovl_cycle_count_p        = &s_ovl_cycle_count_dummy;
+        g_ovl_next_service_cycle_p = &s_ovl_next_svc_dummy;
+        g_ovl_guest_time_frozen_p  = &s_ovl_frozen_dummy;
+    }
+    if (g_cbs.ls_mode_ptr && g_cbs.ds_recording_ptr && g_cbs.fastmem_base_ptr && g_cbs.ram_mask_ptr) {
+        g_ovl_ls_mode_p      = g_cbs.ls_mode_ptr;
+        g_ovl_ds_recording_p = g_cbs.ds_recording_ptr;
+    } else {
+        g_ovl_ls_mode_p      = &s_ovl_ls_mode_dummy;
+        g_ovl_ds_recording_p = &s_ovl_ds_rec_dummy;
+    }
+    g_ovl_precise_slice_p = g_cbs.precise_slice_ptr ? g_cbs.precise_slice_ptr
+                                                    : &s_ovl_precise_slice_dummy;
+    if (g_cbs.mem_gate_ptr && g_cbs.fastmem_base_ptr && g_cbs.ram_mask_ptr &&
+        g_cbs.store_page_table && g_cbs.text_line_bitmap &&
+        g_cbs.guest_store_count_ptr && g_cbs.track_last_store_ptr &&
+        g_cbs.last_store_addr_ptr && g_cbs.last_store_val_ptr &&
+        g_cbs.psx_write_word_fn && g_cbs.psx_write_half_fn && g_cbs.psx_write_byte_fn) {
+        g_ovl_mem_gate_p          = g_cbs.mem_gate_ptr;
+        g_ovl_store_page_p        = g_cbs.store_page_table;
+        g_ovl_text_line_bitmap_p  = g_cbs.text_line_bitmap;
+        g_ovl_guest_store_count_p = g_cbs.guest_store_count_ptr;
+        g_ovl_track_last_store_p  = g_cbs.track_last_store_ptr;
+        g_ovl_last_store_addr_p   = g_cbs.last_store_addr_ptr;
+        g_ovl_last_store_val_p    = g_cbs.last_store_val_ptr;
+        g_ovl_psx_write_word_fn   = g_cbs.psx_write_word_fn;
+        g_ovl_psx_write_half_fn   = g_cbs.psx_write_half_fn;
+        g_ovl_psx_write_byte_fn   = g_cbs.psx_write_byte_fn;
+    } else {
+        g_ovl_mem_gate_p          = &s_ovl_mem_gate_dummy;
+        g_ovl_psx_write_word_fn   = NULL;
+        g_ovl_psx_write_half_fn   = NULL;
+        g_ovl_psx_write_byte_fn   = NULL;
+    }
+    if (g_cbs.icache_tv_ptr && g_cbs.icache_turbo_skip_ptr) {
+        g_ovl_icache_tv_p         = g_cbs.icache_tv_ptr;
+        g_ovl_icache_turbo_skip_p = g_cbs.icache_turbo_skip_ptr;
+    } else {
+        for (int _i = 0; _i < 1024; _i++) s_ovl_icache_tv_dummy[_i] = 1u;
+        g_ovl_icache_tv_p         = s_ovl_icache_tv_dummy;
+        g_ovl_icache_turbo_skip_p = &s_ovl_icache_skip_dummy;
+    }
+    if (g_cbs.i_stat_ptr && g_cbs.i_mask_ptr && g_cbs.irq_fast_maint_ptr &&
+        g_cbs.guest_time_frozen_ptr && g_cbs.in_exception_ptr &&
+        g_cbs.defer_switch_pending_ptr && g_cbs.netplay_seen_ptr &&
+        g_cbs.ls_suppress_record_ptr && g_cbs.dirty_safe_resume_pc_ptr &&
+        g_cbs.idle_skip_enabled_ptr && g_cbs.idle_area_count_ptr &&
+        g_cbs.idle_area_sites_ptr && g_cbs.in_shadow_ptr &&
+        g_cbs.suppress_irq_ptr && g_cbs.irq_budget_cycles_ptr) {
+        g_ovl_i_stat_p          = g_cbs.i_stat_ptr;
+        g_ovl_i_mask_p          = g_cbs.i_mask_ptr;
+        g_ovl_irq_fast_maint_p  = g_cbs.irq_fast_maint_ptr;
+        g_ovl_in_exception_p    = g_cbs.in_exception_ptr;
+        g_ovl_defer_switch_p    = g_cbs.defer_switch_pending_ptr;
+        g_ovl_netplay_seen_p    = g_cbs.netplay_seen_ptr;
+        g_ovl_ls_suppress_p     = g_cbs.ls_suppress_record_ptr;
+        g_ovl_dirty_resume_p    = g_cbs.dirty_safe_resume_pc_ptr;
+        g_ovl_idle_skip_p       = g_cbs.idle_skip_enabled_ptr;
+        g_ovl_idle_area_count_p = g_cbs.idle_area_count_ptr;
+        g_ovl_idle_area_sites_p = g_cbs.idle_area_sites_ptr;
+        g_ovl_in_shadow_p       = g_cbs.in_shadow_ptr;
+        g_ovl_suppress_irq_p    = g_cbs.suppress_irq_ptr;
+        g_ovl_irq_budget_p      = g_cbs.irq_budget_cycles_ptr;
+    } else {
+        g_ovl_in_shadow_p       = &s_ovl_int_one_dummy;
+    }
 #endif
 }
 
@@ -93,6 +255,10 @@ void psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc) {
  * for native code. psx_advance_cycles is kept as the same accumulator for
  * code generated before the emitter named the CPU charge. */
 void psx_cpu_charge(uint32_t cycles) {
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+    if (cycles) ovl_ln_publish(cycles);
+    return;
+#endif
     if (cycles > UINT32_MAX - s_pending_cycles) overlay_flush_cycles();
     s_pending_cycles += cycles;
 }
@@ -143,89 +309,22 @@ int psx_game_text_native_ok(uint32_t addr) {
  * emits these; forward to the runtime's real impls so native overlays charge cycles on
  * the SAME timeline as the interp/BIOS (a local copy would diverge). NULL-guarded so a
  * v9 DLL stays safe on a host that predates a given callback. */
-/* ABI v32 Tier-1 inline Fastmem RAM/Scratchpad load helpers (Clang -O3 shards).
- * Guarded away on TinyCC so Tier-0 TCC compiles stay minimal and instant. */
-#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
-static inline int psx_ov_fm_fast_ok(void) {
-    return g_cbs.fastmem_base_ptr && *g_cbs.fastmem_base_ptr &&
-           g_cbs.cyc_gate_ptr && (*g_cbs.cyc_gate_ptr == 0u) &&
-           g_cbs.cyc_batch_ptr != NULL;
-}
-#endif
-
+/* Exact-timing load shims (non-block mode): must preserve the host's
+ * read_absorb / read_fudge / ld_which_t pipeline state bit-for-bit.
+ * Block-timing Fastmem inline loads live below (ovl_ln_load_*). */
 uint32_t psx_cyc_load_word(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask) {
-#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
-    if (PSX_LIKELY(psx_ov_fm_fast_ok() && (addr & 3u) == 0u)) {
-        uint8_t *fm = *g_cbs.fastmem_base_ptr;
-        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
-            uint32_t v;
-            s_pending_cycles += 5u;
-            memcpy(&v, fm + addr, 4u);
-            return v;
-        }
-        if (psx_fm_is_scratch_fast(addr, 4u)) {
-            uint32_t v;
-            memcpy(&v, fm + addr, 4u);
-            return v;
-        }
-    }
-#endif
     overlay_flush_cycles();
     return g_cbs.cyc_load_word ? g_cbs.cyc_load_word(cpu, addr, rt, reg_mask) : cpu->read_word(addr);
 }
 uint16_t psx_cyc_load_half(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask) {
-#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
-    if (PSX_LIKELY(psx_ov_fm_fast_ok() && (addr & 1u) == 0u)) {
-        uint8_t *fm = *g_cbs.fastmem_base_ptr;
-        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
-            uint16_t v;
-            s_pending_cycles += 5u;
-            memcpy(&v, fm + addr, 2u);
-            return v;
-        }
-        if (psx_fm_is_scratch_fast(addr, 2u)) {
-            uint16_t v;
-            memcpy(&v, fm + addr, 2u);
-            return v;
-        }
-    }
-#endif
     overlay_flush_cycles();
     return g_cbs.cyc_load_half ? g_cbs.cyc_load_half(cpu, addr, rt, reg_mask) : cpu->read_half(addr);
 }
 uint8_t psx_cyc_load_byte(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask) {
-#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
-    if (PSX_LIKELY(psx_ov_fm_fast_ok())) {
-        uint8_t *fm = *g_cbs.fastmem_base_ptr;
-        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
-            s_pending_cycles += 5u;
-            return fm[addr];
-        }
-        if (psx_fm_is_scratch_fast(addr, 1u)) {
-            return fm[addr];
-        }
-    }
-#endif
     overlay_flush_cycles();
     return g_cbs.cyc_load_byte ? g_cbs.cyc_load_byte(cpu, addr, rt, reg_mask) : cpu->read_byte(addr);
 }
 uint32_t psx_cyc_lwc2_read(CPUState *cpu, uint32_t addr) {
-#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
-    if (PSX_LIKELY(psx_ov_fm_fast_ok() && (addr & 3u) == 0u)) {
-        uint8_t *fm = *g_cbs.fastmem_base_ptr;
-        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
-            uint32_t v;
-            s_pending_cycles += 4u;
-            memcpy(&v, fm + addr, 4u);
-            return v;
-        }
-        if (psx_fm_is_scratch_fast(addr, 4u)) {
-            uint32_t v;
-            memcpy(&v, fm + addr, 4u);
-            return v;
-        }
-    }
-#endif
     overlay_flush_cycles();
     return g_cbs.cyc_lwc2_read ? g_cbs.cyc_lwc2_read(cpu, addr) : cpu->read_word(addr);
 }
@@ -613,4 +712,208 @@ static inline int psx_ovl_pgxp_fast_alu(const PGXPFast *pf, uint32_t instr, uint
              psx_pgxp_cop2_ovl_cold(cpu, (instr), (val), (addr)); } while (0)
 #endif /* PSX_OVERLAY_TIER >= 1 */
 #endif /* PSX_PGXP */
+
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+/* ABI v33 Tier-1 inline block-loads, Fastmem stores, I-Cache hit, slice, and
+ * quiet edge checks with PSX_COLD_HELPER (preserve_most) fallbacks. */
+#define PSX_OVL_LOAD_FN(T, name, read_fn, size, compl_c, c_ram, c_scr) \
+    static PSX_COLD_HELPER T name##_cold(uint32_t packed, CPUState *cpu, uint32_t addr) { \
+        const uint32_t c = psx_blk_access_cost(packed, addr & 0x1FFFFFFFu, (size), (compl_c)); \
+        ovl_flush_cycles_inline(); \
+        if (c && g_cbs.cpu_charge) g_cbs.cpu_charge(c); \
+        return (T)cpu->read_fn(addr); \
+    } \
+    static inline __attribute__((always_inline)) int name(uint32_t packed, uint32_t addr, \
+                                                          T *out, uint32_t *lc) { \
+        if (PSX_LIKELY((addr & ((size) - 1u)) == 0u && \
+                       (*g_ovl_ls_mode_p | (int)*g_ovl_ds_recording_p | (int)*g_ovl_cyc_gate_p) == 0)) { \
+            uint8_t * const fm = *g_ovl_fastmem_base_p; \
+            if (PSX_LIKELY(fm != NULL)) { \
+                if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) { \
+                    *lc += (c_ram); \
+                    memcpy(out, fm + addr, sizeof(T)); \
+                    return 1; \
+                } \
+                if (psx_fm_is_scratch_fast(addr, (size))) { \
+                    *lc += (c_scr); \
+                    memcpy(out, fm + addr, sizeof(T)); \
+                    return 1; \
+                } \
+            } else if (addr < 0xC0000000u) { \
+                const uint32_t phys = addr & 0x1FFFFFFFu; \
+                if (phys < PSX_MAIN_RAM_WINDOW_BYTES && g_cbs.ram_base) { \
+                    *lc += (c_ram); \
+                    memcpy(out, g_cbs.ram_base + (phys & *g_ovl_ram_mask_p), sizeof(T)); \
+                    return 1; \
+                } \
+                if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - (size) && \
+                    g_cbs.scratch_base) { \
+                    *lc += (c_scr); \
+                    memcpy(out, g_cbs.scratch_base + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(T)); \
+                    return 1; \
+                } \
+            } \
+        } \
+        return 0; \
+    } \
+    static inline __attribute__((always_inline)) T name##_direct(uint32_t packed, CPUState *cpu, \
+                                                                 uint32_t addr) { \
+        T v; uint32_t lc = 0u; \
+        if (PSX_LIKELY(name(packed, addr, &v, &lc))) { \
+            if (lc) ovl_ln_publish(lc); \
+            return v; \
+        } \
+        return name##_cold(packed, cpu, addr); \
+    }
+PSX_OVL_LOAD_FN(uint32_t, ovl_ln_load_word, read_word, 4u, 2u, (packed & 3u) + 5u, (packed >> 8) & 0xFFu)
+PSX_OVL_LOAD_FN(uint16_t, ovl_ln_load_half, read_half, 2u, 2u, (packed & 3u) + 5u, (packed >> 8) & 0xFFu)
+PSX_OVL_LOAD_FN(uint8_t,  ovl_ln_load_byte, read_byte, 1u, 2u, (packed & 3u) + 5u, (packed >> 8) & 0xFFu)
+PSX_OVL_LOAD_FN(uint32_t, ovl_ln_lwc2,      read_word, 4u, 1u, (packed & 3u) + 4u, 0u)
+#undef PSX_OVL_LOAD_FN
+
+static inline __attribute__((always_inline)) uint8_t *ovl_store_ptr(const CPUState *cpu,
+                                                                    uint32_t addr, uint32_t size) {
+    if (PSX_UNLIKELY((addr & (size - 1u)) != 0u)) return NULL;
+    if (PSX_UNLIKELY((*g_ovl_mem_gate_p | (cpu->cop0[12] & 0x10000u)) != 0u)) return NULL;
+    uint8_t * const fm = *g_ovl_fastmem_base_p;
+    if (PSX_LIKELY(fm != NULL)) {
+        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+            const uint32_t off = addr & *g_ovl_ram_mask_p;
+            const uint32_t kind = g_ovl_store_page_p[off >> PSX_STORE_PAGE_SHIFT];
+            if (PSX_LIKELY(kind == 1u ||
+                           (kind == 2u && ((g_ovl_text_line_bitmap_p[off >> 11] >> ((off >> 6) & 31u)) & 1u))))
+                return fm + addr;
+            return NULL;
+        }
+        if (psx_fm_is_scratch_fast(addr, size)) return fm + addr;
+        return NULL;
+    }
+    if (addr >= 0xC0000000u) return NULL;
+    const uint32_t phys = addr & 0x1FFFFFFFu;
+    if (phys < PSX_MAIN_RAM_WINDOW_BYTES && g_cbs.ram_base) {
+        const uint32_t off = phys & *g_ovl_ram_mask_p;
+        const uint32_t kind = g_ovl_store_page_p[off >> PSX_STORE_PAGE_SHIFT];
+        if (kind == 1u ||
+            (kind == 2u && ((g_ovl_text_line_bitmap_p[off >> 11] >> ((off >> 6) & 31u)) & 1u)))
+            return g_cbs.ram_base + off;
+        return NULL;
+    }
+    const uint32_t so = phys - (uint32_t)PSX_SCRATCH_PHYS;
+    if (so <= (uint32_t)PSX_SCRATCH_BYTES - size && g_cbs.scratch_base)
+        return g_cbs.scratch_base + so;
+    return NULL;
+}
+
+#define PSX_OVL_STORE_FN(T, kind, size, track) \
+    static PSX_COLD_HELPER void ovl_store_##kind##_cold(CPUState *cpu, uint32_t addr, T val) { \
+        ovl_flush_cycles_inline(); \
+        cpu->write_##kind(addr, val); \
+    } \
+    static inline __attribute__((always_inline)) void ovl_store_##kind##_direct(CPUState *cpu, \
+                                                                                uint32_t addr, T val) { \
+        uint8_t *p = (cpu->write_##kind == g_ovl_psx_write_##kind##_fn) \
+                         ? ovl_store_ptr(cpu, addr, (size)) : NULL; \
+        if (PSX_LIKELY(p != NULL)) { \
+            (*g_ovl_guest_store_count_p)++; \
+            track \
+            memcpy(p, &val, (size)); \
+        } else { \
+            ovl_store_##kind##_cold(cpu, addr, val); \
+        } \
+    }
+#define PSX_OVL_TRACK_W(a, v) \
+    if (*g_ovl_track_last_store_p) { *g_ovl_last_store_addr_p = (a); *g_ovl_last_store_val_p = (v); }
+#define PSX_OVL_TRACK_HB \
+    if (*g_ovl_track_last_store_p) { *g_ovl_last_store_addr_p = 0xFFFFFFFFu; }
+PSX_OVL_STORE_FN(uint32_t, word, 4u, PSX_OVL_TRACK_W(addr, val))
+PSX_OVL_STORE_FN(uint16_t, half, 2u, PSX_OVL_TRACK_HB)
+PSX_OVL_STORE_FN(uint8_t,  byte, 1u, PSX_OVL_TRACK_HB)
+#undef PSX_OVL_STORE_FN
+
+static PSX_COLD_HELPER void ovl_icache_miss_cold(CPUState *cpu, uint32_t addr) {
+    ovl_flush_cycles_inline();
+    if (g_cbs.icache_fetch) g_cbs.icache_fetch(cpu, addr);
+}
+static inline __attribute__((always_inline)) void ovl_icache_fetch_inline(CPUState *cpu, uint32_t addr) {
+    if (PSX_UNLIKELY(!*g_ovl_icache_turbo_skip_p &&
+                     g_ovl_icache_tv_p[(addr & 0xFFCu) >> 2] != addr))
+        ovl_icache_miss_cold(cpu, addr);
+}
+
+static PSX_COLD_HELPER int ovl_slice_block_cold(CPUState *cpu, uint32_t addr, uint32_t n, int se) {
+    ovl_flush_cycles_inline();
+    return g_cbs.slice_block ? g_cbs.slice_block(cpu, addr, n, se) : 0;
+}
+static inline __attribute__((always_inline)) int ovl_slice_block_inline(CPUState *cpu, uint32_t addr,
+                                                                        uint32_t n, int se) {
+    if (PSX_UNLIKELY(*g_ovl_precise_slice_p != 0))
+        return ovl_slice_block_cold(cpu, addr, n, se);
+    return 0;
+}
+
+static PSX_COLD_HELPER void ovl_edge_cold(CPUState *cpu, uint32_t resume_pc) {
+    ovl_flush_cycles_inline();
+    if (g_cbs.check_interrupts_at) g_cbs.check_interrupts_at(cpu, resume_pc);
+    else if (g_cbs.check_interrupts) g_cbs.check_interrupts(cpu);
+}
+static inline __attribute__((always_inline)) int ovl_cyc_flush_quiet(void) {
+    if (PSX_UNLIKELY((*g_ovl_cyc_gate_p | (uint32_t)*g_ovl_guest_time_frozen_p) != 0u))
+        return 0;
+    const uint32_t pend = s_pending_cycles;
+    const uint32_t b = *g_ovl_cyc_batch_p;
+    const uint32_t total = b + pend;
+    if (PSX_UNLIKELY(total < b)) return 0;
+    if (total != 0u) {
+        const uint64_t cyc = *g_ovl_cycle_count_p;
+        const uint64_t next = *g_ovl_next_service_cycle_p;
+        if (PSX_UNLIKELY(next == 0u || cyc + (uint64_t)total >= next)) return 0;
+        *g_ovl_cyc_batch_p = 0u;
+        *g_ovl_cyc_batch_limit_p = 0u;
+        *g_ovl_cycle_count_p = cyc + (uint64_t)total;
+        s_pending_cycles = 0u;
+    }
+    return 1;
+}
+static inline __attribute__((always_inline)) int ovl_edge_quiet(CPUState *cpu, uint32_t resume_pc) {
+    if (PSX_UNLIKELY(!ovl_cyc_flush_quiet())) return 0;
+    const uint32_t sw = cpu->cop0[13] & cpu->cop0[12] & 0x0300u;
+    if (PSX_LIKELY(((*g_ovl_i_stat_p & *g_ovl_i_mask_p) | sw) == 0u &&
+                   ((uint32_t)(*g_ovl_in_exception_p | *g_ovl_defer_switch_p |
+                               *g_ovl_netplay_seen_p | *g_ovl_ls_suppress_p |
+                               *g_ovl_in_shadow_p | *g_ovl_suppress_irq_p) |
+                    *g_ovl_dirty_resume_p | *g_ovl_irq_budget_p) == 0u)) {
+        const uint32_t m = *g_ovl_irq_fast_maint_p + 1u;
+        if (PSX_LIKELY((m & 0x3FFFu) != 0u)) {
+            if (PSX_UNLIKELY(*g_ovl_idle_skip_p > 0)) {
+                const int n = *g_ovl_idle_area_count_p;
+                for (int i = 0; i < n; i++) {
+                    if (g_ovl_idle_area_sites_p[i] == resume_pc) return 0;
+                }
+            }
+            *g_ovl_irq_fast_maint_p = m;
+            return 1;
+        }
+    }
+    return 0;
+}
+static inline __attribute__((always_inline)) void ovl_check_interrupts_at_inline(CPUState *cpu,
+                                                                                 uint32_t resume_pc) {
+    if (PSX_UNLIKELY(!ovl_edge_quiet(cpu, resume_pc)))
+        ovl_edge_cold(cpu, resume_pc);
+}
+
+#define psx_store_cycle_barrier()           ovl_flush_cycles_inline()
+#define psx_cyc_bb_defer_flush()            ovl_flush_cycles_inline()
+#define psx_cyc_charge(c)                   ovl_cyc_charge_inline(c)
+#define psx_blk_load_word(pk, c, a, rt, m)  ovl_ln_load_word_direct((pk), (c), (a))
+#define psx_blk_load_half(pk, c, a, rt, m)  ovl_ln_load_half_direct((pk), (c), (a))
+#define psx_blk_load_byte(pk, c, a, rt, m)  ovl_ln_load_byte_direct((pk), (c), (a))
+#define psx_blk_lwc2_read(pk, c, a)         ovl_ln_lwc2_direct((pk), (c), (a))
+#define psx_store_word(c, a, v)             ovl_store_word_direct((c), (a), (v))
+#define psx_store_half(c, a, v)             ovl_store_half_direct((c), (a), (v))
+#define psx_store_byte(c, a, v)             ovl_store_byte_direct((c), (a), (v))
+#define psx_icache_fetch(c, a)              ovl_icache_fetch_inline((c), (a))
+#define psx_slice_block(c, a, n, se)        ovl_slice_block_inline((c), (a), (n), (se))
+#define psx_check_interrupts_at(c, pc)      ovl_check_interrupts_at_inline((c), (pc))
+#endif /* PSX_OVERLAY_TIER >= 1 */
 /* ----------------------------------------------------------------------- */

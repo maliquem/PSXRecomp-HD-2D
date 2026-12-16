@@ -2477,6 +2477,7 @@ static inline int overlay_irq_sr_allows(const CPUState *cpu, uint32_t sw) {
  * the wrappers go straight to psx_check_interrupts, which applies the
  * frozen-time, cooldown and nesting gates itself (as the static edge does). */
 static void overlay_ci_wrapper(CPUState *cpu) {
+    psx_cyc_batch_flush();
     /* Legacy blanket deferral inside a nested call unit (A/B knob only; default
      * is to deliver — see g_call_unit_depth / overlay_unit_defer.h). */
     if (overlay_unit_irq_must_defer(g_call_unit_depth, overlay_unit_irq_defer_enabled())) {
@@ -2522,6 +2523,7 @@ static int overlay_idle_note_is_internal_or_return(const CPUState *cpu,
 
 extern int psx_idle_skip_area_site(uint32_t pc);   /* psx_cycles.c */
 static void overlay_ci_at_wrapper(CPUState *cpu, uint32_t resume_pc) {
+    psx_cyc_batch_flush();
     /* Legacy blanket deferral inside a nested call unit (A/B knob only; default
      * is to deliver — see g_call_unit_depth / overlay_unit_defer.h). A thread
      * switch landing here is deferred by psx_check_interrupts, not by skipping. */
@@ -2590,6 +2592,7 @@ static void overlay_post_dispatch_irq_pump(CPUState *cpu) {
 extern void dirty_ram_xprobe_call_note(CPUState *cpu, uint32_t target, uint32_t ra, uint8_t phase);
 extern int g_exec_phase;   /* wall-time sampler phase (dirty_ram_interp.c) */
 static void overlay_dispatch_call_probed(CPUState *cpu, uint32_t addr, uint32_t ra) {
+    psx_cyc_batch_flush();
     dirty_ram_xprobe_call_note(cpu, addr, ra, 0);
     int prev_phase = g_exec_phase;
     g_exec_phase = 3;   /* compiled route; dirty/native callees re-tag inside */
@@ -2822,6 +2825,67 @@ static void init_callbacks(void) {
             s_callbacks.pgxp_alu_mask_ptr = &g_pgxp_alu_mask;
             s_callbacks.pgxp_mem_skip_ptr = &g_pgxp_mem_skip;
         }
+        /* ABI v33: Direct store, I-Cache, load/slice gate, and quiet edge
+         * pointers for Tier-1 overlay shards. */
+        {
+            extern uint32_t     g_psx_mem_gate;
+            extern uint64_t     g_guest_store_count;
+            extern int          g_psx_track_last_store;
+            extern uint32_t     g_guest_last_store_addr;
+            extern uint32_t     g_guest_last_store_val;
+            extern void         psx_write_word(uint32_t addr, uint32_t val);
+            extern void         psx_write_half(uint32_t addr, uint16_t val);
+            extern void         psx_write_byte(uint32_t addr, uint8_t val);
+            extern uint32_t     g_psx_icache_tv[1024];
+            extern uint8_t      g_psx_icache_turbo_skip;
+            extern int          g_ls_mode;
+            extern volatile int g_ds_recording;
+            extern int          g_psx_precise_slice;
+            extern uint32_t     g_psx_cyc_batch_limit;
+            extern uint64_t     psx_cycle_count;
+            extern uint64_t     psx_next_service_cycle;
+            extern uint32_t     g_psx_irq_fast_maintenance;
+            extern int          g_psx_guest_time_frozen;
+            extern int          g_psx_in_exception;
+            extern int          g_psx_defer_switch_pending;
+            extern int          g_psx_netplay_seen;
+            extern int          g_ls_suppress_record;
+            extern uint32_t     g_dirty_safe_resume_pc;
+            extern int          g_idle_skip_enabled;
+            extern int          g_psx_idle_area_count;
+            extern uint32_t     g_psx_idle_area_sites[8];
+            s_callbacks.mem_gate_ptr             = &g_psx_mem_gate;
+            s_callbacks.guest_store_count_ptr    = &g_guest_store_count;
+            s_callbacks.track_last_store_ptr     = &g_psx_track_last_store;
+            s_callbacks.last_store_addr_ptr      = &g_guest_last_store_addr;
+            s_callbacks.last_store_val_ptr       = &g_guest_last_store_val;
+            s_callbacks.psx_write_word_fn        = psx_write_word;
+            s_callbacks.psx_write_half_fn        = psx_write_half;
+            s_callbacks.psx_write_byte_fn        = psx_write_byte;
+            s_callbacks.icache_tv_ptr            = g_psx_icache_tv;
+            s_callbacks.icache_turbo_skip_ptr    = &g_psx_icache_turbo_skip;
+            s_callbacks.ls_mode_ptr              = &g_ls_mode;
+            s_callbacks.ds_recording_ptr         = &g_ds_recording;
+            s_callbacks.precise_slice_ptr        = &g_psx_precise_slice;
+            s_callbacks.cyc_batch_limit_ptr      = &g_psx_cyc_batch_limit;
+            s_callbacks.cycle_count_ptr          = &psx_cycle_count;
+            s_callbacks.next_service_cycle_ptr   = &psx_next_service_cycle;
+            s_callbacks.i_stat_ptr               = &i_stat;
+            s_callbacks.i_mask_ptr               = &i_mask;
+            s_callbacks.irq_fast_maint_ptr       = &g_psx_irq_fast_maintenance;
+            s_callbacks.guest_time_frozen_ptr    = &g_psx_guest_time_frozen;
+            s_callbacks.in_exception_ptr         = &g_psx_in_exception;
+            s_callbacks.defer_switch_pending_ptr = &g_psx_defer_switch_pending;
+            s_callbacks.netplay_seen_ptr         = &g_psx_netplay_seen;
+            s_callbacks.ls_suppress_record_ptr   = &g_ls_suppress_record;
+            s_callbacks.dirty_safe_resume_pc_ptr = &g_dirty_safe_resume_pc;
+            s_callbacks.idle_skip_enabled_ptr    = &g_idle_skip_enabled;
+            s_callbacks.idle_area_count_ptr      = &g_psx_idle_area_count;
+            s_callbacks.idle_area_sites_ptr      = g_psx_idle_area_sites;
+            s_callbacks.in_shadow_ptr            = &s_in_shadow;
+            s_callbacks.suppress_irq_ptr         = &s_suppress_irq;
+            s_callbacks.irq_budget_cycles_ptr    = &s_irq_budget_cycles;
+        }
     }
 }
 
@@ -2942,6 +3006,11 @@ static int load_overlay_dll(const char *dll_path, ManFn *man, int man_n, int dll
         loader_log("no export dir in %s", dll_path);
         FreeLibrary(h);
         return 0;
+    }
+    {
+        extern uint8_t *g_psx_ram, *g_psx_scratch;
+        s_callbacks.ram_base     = g_psx_ram;
+        s_callbacks.scratch_base = g_psx_scratch;
     }
     init_fn(&s_callbacks);
     s_dll_flush[dll] = flush_fn;
@@ -3069,6 +3138,11 @@ static int load_overlay_dll(const char *dll_path, ManFn *man, int man_n, int dll
                    "back to the interpreter", CAND_CAP, dll_path, man_n);
         psx_overlay_posix_library_close(h);
         return 0;
+    }
+    {
+        extern uint8_t *g_psx_ram, *g_psx_scratch;
+        s_callbacks.ram_base     = g_psx_ram;
+        s_callbacks.scratch_base = g_psx_scratch;
     }
     init_fn(&s_callbacks);
     s_dll_flush[dll] = flush_fn;
@@ -4259,8 +4333,10 @@ retry_candidates:
                     int prev_phase = g_exec_phase;
                     OverlayFlushFn prev_flush = overlay_flush_enter(c);
                     g_exec_phase = 2;
+                    psx_cyc_bb_defer_begin();
                     c->fn(cpu);
                     overlay_flush_leave(prev_flush);
+                    psx_cyc_bb_defer_end();
                     g_exec_phase = prev_phase;
                 }
                 overlay_post_dispatch_irq_pump(cpu);
@@ -4419,8 +4495,10 @@ retry_candidates:
                 int prev_phase = g_exec_phase;
                 OverlayFlushFn prev_flush = overlay_flush_enter(c);
                 g_exec_phase = 2;
+                psx_cyc_bb_defer_begin();
                 c->fn(cpu);
                 overlay_flush_leave(prev_flush);
+                psx_cyc_bb_defer_end();
                 g_exec_phase = prev_phase;
             }
             overlay_post_dispatch_irq_pump(cpu);

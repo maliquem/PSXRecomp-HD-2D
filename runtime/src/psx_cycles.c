@@ -733,8 +733,10 @@ void psx_idle_skip_set_store_counter_sites(const uint32_t *pcs, int n) {
 }
 /* [runtime] idle_skip_area_sites: the audited poll loops in areas, by the PC of
  * their one back edge. Area edges reach the detector only here (overlay_loader.c). */
-static uint32_t s_idle_area_sites[8];
-static int s_idle_area_count = 0;
+uint32_t g_psx_idle_area_sites[8];
+int g_psx_idle_area_count = 0;
+#define s_idle_area_sites g_psx_idle_area_sites
+#define s_idle_area_count g_psx_idle_area_count
 void psx_idle_skip_set_area_sites(const uint32_t *pcs, int n) {
     if (n < 0 || !pcs) n = 0;
     if (n > 8) n = 8;

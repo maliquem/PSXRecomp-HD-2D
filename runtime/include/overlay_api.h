@@ -422,6 +422,39 @@ typedef struct OverlayCallbacks {
     struct PGXPScalar *pgxp_gpr_s_ptr;
     const uint32_t    *pgxp_alu_mask_ptr;
     const uint32_t    *pgxp_mem_skip_ptr;
+    /* ABI v33: Direct store fast-path pointers (memory.c / psx_cycles.c). */
+    const uint32_t *mem_gate_ptr;
+    uint64_t       *guest_store_count_ptr;
+    const int      *track_last_store_ptr;
+    uint32_t       *last_store_addr_ptr;
+    uint32_t       *last_store_val_ptr;
+    void          (*psx_write_word_fn)(uint32_t addr, uint32_t val);
+    void          (*psx_write_half_fn)(uint32_t addr, uint16_t val);
+    void          (*psx_write_byte_fn)(uint32_t addr, uint8_t val);
+    /* ABI v33: Direct I-Cache, load/slice gate, and quiet edge pointers. */
+    const uint32_t     *icache_tv_ptr;
+    const uint8_t      *icache_turbo_skip_ptr;
+    const int          *ls_mode_ptr;
+    const volatile int *ds_recording_ptr;
+    const int          *precise_slice_ptr;
+    uint32_t           *cyc_batch_limit_ptr;
+    uint64_t           *cycle_count_ptr;
+    const uint64_t     *next_service_cycle_ptr;
+    const uint32_t     *i_stat_ptr;
+    const uint32_t     *i_mask_ptr;
+    uint32_t           *irq_fast_maint_ptr;
+    const int          *guest_time_frozen_ptr;
+    const int          *in_exception_ptr;
+    const int          *defer_switch_pending_ptr;
+    const int          *netplay_seen_ptr;
+    const int          *ls_suppress_record_ptr;
+    const uint32_t     *dirty_safe_resume_pc_ptr;
+    const int          *idle_skip_enabled_ptr;
+    const int          *idle_area_count_ptr;
+    const uint32_t     *idle_area_sites_ptr;
+    const int          *in_shadow_ptr;
+    const int          *suppress_irq_ptr;
+    const uint32_t     *irq_budget_cycles_ptr;
 } OverlayCallbacks;
 
 #ifdef __cplusplus
