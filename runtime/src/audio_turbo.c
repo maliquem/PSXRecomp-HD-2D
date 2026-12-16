@@ -14,6 +14,9 @@
 
 #include <math.h>
 #include <string.h>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 enum {
     AT_CAP = 1 << 17,          /* input ring: ~3 s at 44.1 kHz */
@@ -27,6 +30,7 @@ enum {
 };
 
 static int16_t s_in[AT_CAP][2];
+static float   s_mono[AT_CAP];   /* precomputed L+R float for AVX2 WSOLA corr */
 static int64_t s_end;            /* frames pushed (absolute) */
 static int64_t s_rd;             /* direct: the next frame handed out */
 static int     s_mode;           /* 0 direct, 1 compressing */
@@ -77,9 +81,13 @@ void at_jump_direct(void) {
 
 void at_push(const int16_t *in, int frames) {
     for (int f = 0; f < frames; f++) {
-        int16_t *d = s_in[s_end & AT_MASK];
-        d[0] = in[f * 2];
-        d[1] = in[f * 2 + 1];
+        const uint32_t idx = (uint32_t)(s_end & AT_MASK);
+        int16_t *d = s_in[idx];
+        const int16_t l = in[f * 2];
+        const int16_t r = in[f * 2 + 1];
+        d[0] = l;
+        d[1] = r;
+        s_mono[idx] = (float)l + (float)r;
         s_end++;
     }
     s_in_since += frames;
@@ -88,8 +96,55 @@ void at_push(const int16_t *in, int frames) {
     if (s_mode == 0 && s_end - s_rd > AT_CAP - AT_N) s_rd = s_end - (AT_CAP - AT_N);
 }
 
+#if defined(__AVX2__)
+static inline float hsum256_ps(__m256 v) {
+    __m128 lo = _mm256_castps256_ps128(v);
+    __m128 hi = _mm256_extractf128_ps(v, 1);
+    lo = _mm_add_ps(lo, hi);
+    __m128 shuf = _mm_movehdup_ps(lo);
+    __m128 sums = _mm_add_ps(lo, shuf);
+    shuf = _mm_movehl_ps(shuf, sums);
+    sums = _mm_add_ss(sums, shuf);
+    return _mm_cvtss_f32(sums);
+}
+#endif
+
 /* Normalized correlation of the candidate at p with the continuation at nat. */
 static float corr(int64_t p, int64_t nat, int step) {
+#if defined(__AVX2__)
+    const uint32_t pi = (uint32_t)(p & AT_MASK);
+    const uint32_t ni = (uint32_t)(nat & AT_MASK);
+    if (pi + AT_LC <= AT_CAP && ni + AT_LC <= AT_CAP) {
+        const float *px = s_mono + ni;
+        const float *py = s_mono + pi;
+        __m256 v_xy = _mm256_setzero_ps();
+        __m256 v_yy = _mm256_setzero_ps();
+        if (step == 1) {
+            for (int i = 0; i < AT_LC; i += 8) {
+                const __m256 vx = _mm256_loadu_ps(px + i);
+                const __m256 vy = _mm256_loadu_ps(py + i);
+                v_xy = _mm256_fmadd_ps(vx, vy, v_xy);
+                v_yy = _mm256_fmadd_ps(vy, vy, v_yy);
+            }
+        } else {
+            /* step == 2: load 16 consecutive floats, pick the 8 even lanes. */
+            for (int i = 0; i < AT_LC; i += 16) {
+                const __m256 x0 = _mm256_loadu_ps(px + i);
+                const __m256 x1 = _mm256_loadu_ps(px + i + 8);
+                const __m256 y0 = _mm256_loadu_ps(py + i);
+                const __m256 y1 = _mm256_loadu_ps(py + i + 8);
+                /* Collect even indices [0,2,4,6] from v0 and [8,10,12,14] from v1. */
+                const __m256 vx = _mm256_shuffle_ps(x0, x1, _MM_SHUFFLE(2, 0, 2, 0));
+                const __m256 vy = _mm256_shuffle_ps(y0, y1, _MM_SHUFFLE(2, 0, 2, 0));
+                v_xy = _mm256_fmadd_ps(vx, vy, v_xy);
+                v_yy = _mm256_fmadd_ps(vy, vy, v_yy);
+            }
+        }
+        const float xy = hsum256_ps(v_xy);
+        const float yy = 1e-9f + hsum256_ps(v_yy);
+        return xy / sqrtf(yy);
+    }
+#endif
     float xy = 0.0f, yy = 1e-9f;
     for (int i = 0; i < AT_LC; i += step) {
         const float x = mono(nat + i), y = mono(p + i);

@@ -11,6 +11,9 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 extern "C" int psx_netplay_active(void);
 
 extern "C" uint32_t psx_read_word(uint32_t addr);
@@ -108,10 +111,63 @@ static void gte_store_mac_ir(GTEState* gte, int mac_num, int64_t value,
     if (mac_num == 3) { gte->MAC3 = mac; gte->IR3 = gte->saturate_ir(mac, 3, lm); }
 }
 
+#if defined(__AVX2__)
+/* Exact 44-bit safety guard: |t_i| <= 0x7FE00000 guarantees |(t_i<<12) + sum(3*int16*int16)| < 2^43,
+ * so no intermediate 44-bit wraparound or MAC overflow FLAG can occur. */
+static inline bool gte_tr_safe44(int32_t t0, int32_t t1, int32_t t2) {
+    constexpr uint32_t kBias  = 0x7FE00000u;
+    constexpr uint32_t kLimit = 0xFFC00000u;
+    return ((uint32_t)t0 + kBias <= kLimit) &&
+           ((uint32_t)t1 + kBias <= kLimit) &&
+           ((uint32_t)t2 + kBias <= kLimit);
+}
+
+/* Exact 64-bit M[3][3] * V[3] + T[3], immune to -32768 * -32768 VPMADDWD overflow:
+ * each individual int16*int16 product fits in int32_t (<= +0x40000000), then
+ * widens to int64_t before summing the 3 columns + translation. */
+static inline void gte_mat3x3_vec3_exact_avx2(const int16_t M[3][3], const int16_t V[3],
+                                              const int64_t T[3], int64_t out_mac[3]) {
+    const __m128i c0_32 = _mm_mullo_epi32(
+        _mm_setr_epi32(M[0][0], M[1][0], M[2][0], 0),
+        _mm_set1_epi32((int32_t)V[0]));
+    const __m128i c1_32 = _mm_mullo_epi32(
+        _mm_setr_epi32(M[0][1], M[1][1], M[2][1], 0),
+        _mm_set1_epi32((int32_t)V[1]));
+    const __m128i c2_32 = _mm_mullo_epi32(
+        _mm_setr_epi32(M[0][2], M[1][2], M[2][2], 0),
+        _mm_set1_epi32((int32_t)V[2]));
+
+    const __m256i t64 = _mm256_setr_epi64x(T[0], T[1], T[2], 0);
+    const __m256i p0  = _mm256_cvtepi32_epi64(c0_32);
+    const __m256i p1  = _mm256_cvtepi32_epi64(c1_32);
+    const __m256i p2  = _mm256_cvtepi32_epi64(c2_32);
+    const __m256i sum = _mm256_add_epi64(_mm256_add_epi64(t64, p0),
+                                         _mm256_add_epi64(p1, p2));
+
+    alignas(32) int64_t tmp[4];
+    _mm256_store_si256((__m256i *)tmp, sum);
+    out_mac[0] = tmp[0];
+    out_mac[1] = tmp[1];
+    out_mac[2] = tmp[2];
+}
+#endif
+
 // Transform a vertex by Light matrix → IR1/IR2/IR3 (step 1 of lighting)
 static void light_transform(GTEState* gte, int16_t* V, uint32_t instr) {
     const bool lm = gte_instr_lm(instr);
     const int shift = gte_instr_sf(instr);
+#if defined(__AVX2__)
+    /* T = {0,0,0} is always safe44 (max |sum| = 3 * 2^30 < 2^43). */
+    static const int64_t kZeroT[3] = { 0, 0, 0 };
+    int64_t mac[3];
+    gte_mat3x3_vec3_exact_avx2(gte->L, V, kZeroT, mac);
+    gte->MAC1 = static_cast<int32_t>(mac[0] >> shift);
+    gte->MAC2 = static_cast<int32_t>(mac[1] >> shift);
+    gte->MAC3 = static_cast<int32_t>(mac[2] >> shift);
+    gte->IR1  = gte->saturate_ir(gte->MAC1, 1, lm);
+    gte->IR2  = gte->saturate_ir(gte->MAC2, 2, lm);
+    gte->IR3  = gte->saturate_ir(gte->MAC3, 3, lm);
+#else
     for (int row = 0; row < 3; ++row) {
         int64_t acc = gte_mac44_stage(
             gte, (int64_t)gte->L[row][0] * V[0] +
@@ -119,6 +175,7 @@ static void light_transform(GTEState* gte, int16_t* V, uint32_t instr) {
         gte_store_mac_ir(gte, row + 1,
                          acc + (int64_t)gte->L[row][2] * V[2], shift, lm);
     }
+#endif
 }
 
 // Apply light color matrix + background color to IR → IR (step 2 of lighting)
@@ -126,6 +183,24 @@ static void light_color(GTEState* gte, uint32_t instr) {
     const bool lm = gte_instr_lm(instr);
     const int shift = gte_instr_sf(instr);
     const int16_t input[3] = {gte->IR1, gte->IR2, gte->IR3};
+#if defined(__AVX2__)
+    if (gte_tr_safe44(gte->BK[0], gte->BK[1], gte->BK[2])) {
+        const int64_t T[3] = {
+            (int64_t)gte->BK[0] * 4096,
+            (int64_t)gte->BK[1] * 4096,
+            (int64_t)gte->BK[2] * 4096
+        };
+        int64_t mac[3];
+        gte_mat3x3_vec3_exact_avx2(gte->LC, input, T, mac);
+        gte->MAC1 = static_cast<int32_t>(mac[0] >> shift);
+        gte->MAC2 = static_cast<int32_t>(mac[1] >> shift);
+        gte->MAC3 = static_cast<int32_t>(mac[2] >> shift);
+        gte->IR1  = gte->saturate_ir(gte->MAC1, 1, lm);
+        gte->IR2  = gte->saturate_ir(gte->MAC2, 2, lm);
+        gte->IR3  = gte->saturate_ir(gte->MAC3, 3, lm);
+        return;
+    }
+#endif
     for (int row = 0; row < 3; ++row) {
         int64_t acc = gte_mac44_stage(
             gte, (int64_t)gte->BK[row] * 4096 +
@@ -1091,27 +1166,44 @@ void gte_rtps_internal(GTEState* gte, int16_t* V, bool setMac0, uint32_t instr) 
     const bool lm    = gte_instr_lm(instr);
 
     // Step 1: Matrix multiplication + translation
-    auto dot = [&](int row, int mac_num) {
-        int64_t acc = ((int64_t)gte->TR[row] + (s_render_rotate ? 0 : s_render_view[row])) * 4096 +
-                      (int64_t)gte->RT[row][0] * V[0];
-        acc = gte_mac44_stage(gte, acc, mac_num);
-        acc += (int64_t)gte->RT[row][1] * V[1];
-        acc = gte_mac44_stage(gte, acc, mac_num);
-        return acc + (int64_t)gte->RT[row][2] * V[2];
-    };
-    int64_t mac1 = dot(0, 1);
-    int64_t mac2 = dot(1, 2);
-    int64_t mac3 = dot(2, 3);
-    if (s_render_rotate) {
-        const int64_t v[3] = {mac1, mac2, mac3};
-        int64_t result[3];
-        for (int row = 0; row < 3; ++row) {
-            int64_t sum = 0;
-            for (int col = 0; col < 3; ++col)
-                sum += v[col] * s_render_pose.rotation_q12[row * 3 + col];
-            result[row] = (sum >> 12) + (int64_t)s_render_view[row] * 4096;
+    int64_t mac1, mac2, mac3;
+#if defined(__AVX2__)
+    if (!s_render_rotate &&
+        (s_render_view[0] | s_render_view[1] | s_render_view[2]) == 0 &&
+        gte_tr_safe44(gte->TR[0], gte->TR[1], gte->TR[2])) {
+        const int64_t T[3] = {
+            (int64_t)gte->TR[0] * 4096,
+            (int64_t)gte->TR[1] * 4096,
+            (int64_t)gte->TR[2] * 4096
+        };
+        int64_t mac[3];
+        gte_mat3x3_vec3_exact_avx2(gte->RT, V, T, mac);
+        mac1 = mac[0]; mac2 = mac[1]; mac3 = mac[2];
+    } else
+#endif
+    {
+        auto dot = [&](int row, int mac_num) {
+            int64_t acc = ((int64_t)gte->TR[row] + (s_render_rotate ? 0 : s_render_view[row])) * 4096 +
+                          (int64_t)gte->RT[row][0] * V[0];
+            acc = gte_mac44_stage(gte, acc, mac_num);
+            acc += (int64_t)gte->RT[row][1] * V[1];
+            acc = gte_mac44_stage(gte, acc, mac_num);
+            return acc + (int64_t)gte->RT[row][2] * V[2];
+        };
+        mac1 = dot(0, 1);
+        mac2 = dot(1, 2);
+        mac3 = dot(2, 3);
+        if (s_render_rotate) {
+            const int64_t v[3] = {mac1, mac2, mac3};
+            int64_t result[3];
+            for (int row = 0; row < 3; ++row) {
+                int64_t sum = 0;
+                for (int col = 0; col < 3; ++col)
+                    sum += v[col] * s_render_pose.rotation_q12[row * 3 + col];
+                result[row] = (sum >> 12) + (int64_t)s_render_view[row] * 4096;
+            }
+            mac1 = result[0]; mac2 = result[1]; mac3 = result[2];
         }
-        mac1 = result[0]; mac2 = result[1]; mac3 = result[2];
     }
 
     // MAC1..3 overflow flags observe the unshifted 44-bit accumulator.
@@ -1779,6 +1871,22 @@ void gte_mvmva(GTEState* gte, uint32_t instr) {
         if (row == 2) { gte->MAC3 = mac; gte->IR3 = gte->saturate_ir(mac, 3, lm); }
     };
 
+#if defined(__AVX2__)
+    const bool mvmva_safe44 = (tv != 2) && (
+        tv == 3 ||
+        (tv == 0 && gte_tr_safe44(gte->TR[0], gte->TR[1], gte->TR[2])) ||
+        (tv == 1 && gte_tr_safe44(gte->BK[0], gte->BK[1], gte->BK[2])));
+    if (mvmva_safe44) {
+        int64_t mac[3];
+        gte_mat3x3_vec3_exact_avx2(M, V, T, mac);
+        gte->MAC1 = static_cast<int32_t>(mac[0] >> shift);
+        gte->MAC2 = static_cast<int32_t>(mac[1] >> shift);
+        gte->MAC3 = static_cast<int32_t>(mac[2] >> shift);
+        gte->IR1  = gte->saturate_ir(gte->MAC1, 1, lm);
+        gte->IR2  = gte->saturate_ir(gte->MAC2, 2, lm);
+        gte->IR3  = gte->saturate_ir(gte->MAC3, 3, lm);
+    } else
+#endif
     for (int row = 0; row < 3; ++row) {
         const int mac_num = row + 1;
         if (tv == 2) {

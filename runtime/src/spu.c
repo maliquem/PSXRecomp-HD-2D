@@ -29,6 +29,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 #define SPU_RAM_SIZE       (512 * 1024)
 #define SPU_REG_COUNT      256
@@ -1028,6 +1031,54 @@ static int spu_voice_major_ok(int frames, int mix_voices, uint16_t ctrl, int rev
  * (spu_hq) keeps one ~1 KB record per frame, and a voice walking a whole
  * block wrote a field of each across megabytes; a slice's records stay in
  * the cache. A voice's state carries from slice to slice in its struct. */
+#if defined(__AVX2__)
+static inline void spu_mix_voice_slice_avx2(
+    const int16_t * restrict s_buf,
+    int count,
+    int16_t vl,
+    int16_t vr,
+    int send_reverb,
+    int32_t * restrict dst_l,
+    int32_t * restrict dst_r,
+    int32_t * restrict dst_rev_l,
+    int32_t * restrict dst_rev_r)
+{
+    const __m256i v_vl = _mm256_set1_epi32((int32_t)vl);
+    const __m256i v_vr = _mm256_set1_epi32((int32_t)vr);
+    int i = 0;
+    for (; i + 8 <= count; i += 8) {
+        const __m128i s16 = _mm_loadu_si128((const __m128i *)(s_buf + i));
+        const __m256i s32 = _mm256_cvtepi16_epi32(s16);
+        const __m256i cl  = _mm256_srai_epi32(_mm256_mullo_epi32(s32, v_vl), 15);
+        const __m256i cr  = _mm256_srai_epi32(_mm256_mullo_epi32(s32, v_vr), 15);
+
+        const __m256i acc_l = _mm256_add_epi32(_mm256_loadu_si256((const __m256i *)(dst_l + i)), cl);
+        const __m256i acc_r = _mm256_add_epi32(_mm256_loadu_si256((const __m256i *)(dst_r + i)), cr);
+        _mm256_storeu_si256((__m256i *)(dst_l + i), acc_l);
+        _mm256_storeu_si256((__m256i *)(dst_r + i), acc_r);
+
+        if (send_reverb) {
+            const __m256i rl32 = _mm256_add_epi32(_mm256_loadu_si256((const __m256i *)(dst_rev_l + i)), cl);
+            const __m256i rr32 = _mm256_add_epi32(_mm256_loadu_si256((const __m256i *)(dst_rev_r + i)), cr);
+            _mm256_storeu_si256((__m256i *)(dst_rev_l + i), rl32);
+            _mm256_storeu_si256((__m256i *)(dst_rev_r + i), rr32);
+        }
+    }
+    for (; i < count; i++) {
+        const int16_t s = s_buf[i];
+        if (!s) continue;
+        const int32_t cl = ((int32_t)s * vl) >> 15;
+        const int32_t cr = ((int32_t)s * vr) >> 15;
+        dst_l[i] += cl;
+        dst_r[i] += cr;
+        if (send_reverb) {
+            dst_rev_l[i] += cl;
+            dst_rev_r[i] += cr;
+        }
+    }
+}
+#endif
+
 #define SPU_VM_SLICE 128
 static void spu_render_voices(int frames, int mix_voices, uint16_t ctrl, uint32_t eon) {
     memset(s_vm_l, 0, (size_t)frames * sizeof s_vm_l[0]);
@@ -1070,6 +1121,30 @@ static void spu_render_voices(int frames, int mix_voices, uint16_t ctrl, uint32_
             const int send = v < SPU_VOICE_COUNT ? (eon & (1u << v)) != 0
                                                  : (private_modes[v - SPU_VOICE_COUNT] & 2u) != 0;
             SweepEnv *swl = &sweep_voice_env[v][0], *swr = &sweep_voice_env[v][1];
+#if defined(__AVX2__)
+            if (!sweep && !tap) {
+                int16_t v_samples[SPU_VM_SLICE];
+                const int count = f1 - f0;
+                const int16_t vl = chan_volume(rl, swl);
+                const int16_t vr = chan_volume(rr, swr);
+                for (int i = 0; i < count; i++) {
+                    const int f = f0 + i;
+                    int16_t s = 0;
+                    if (vp->active)
+                        s = voice_step(v, vp, adsr_raw,
+                                       mod ? voice_pitch_mod(pitch_reg, 1, s_vm_prev[f]) : pitch,
+                                       noise, s_vm_noise[f], f);
+                    v_samples[i] = s;
+                    if (pmon) s_vm_prev[f] = s;
+                    if (v == 1) s_vm_v1[f] = s;
+                    if (v == 3) s_vm_v3[f] = s;
+                }
+                spu_mix_voice_slice_avx2(v_samples, count, vl, vr, send,
+                                         s_vm_l + f0, s_vm_r + f0,
+                                         s_vm_rev_l + f0, s_vm_rev_r + f0);
+                continue;
+            }
+#endif
             for (int f = f0; f < f1; f++) {
                 if (sweep) {
                     sweep_env_step(swl, rl);

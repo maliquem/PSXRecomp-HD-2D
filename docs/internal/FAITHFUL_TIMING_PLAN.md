@@ -213,6 +213,12 @@ on a fixed region -> next.
 
 ## 5. Status / Log (update every session)
 
+- **2026-12-15 — Turbo Multicore & Performance Campaign Stage 4 (GTE, SPU & WSOLA AVX2 Bit-Exact).**
+  - `runtime/src/gte.cpp`: added `gte_tr_safe44` and `gte_mat3x3_vec3_exact_avx2` (`_mm_mullo_epi32` -> `_mm256_cvtepi32_epi64` -> `_mm256_add_epi64`, immune to `-32768 * -32768` `VPMADDWD` overflow) applied to `gte_rtps_internal`/`gte_rtpt`, `gte_mvmva` (with scalar fallback for `tv == 2` bugged `FC` and extreme `TR`), `light_transform`, and `light_color`.
+  - `runtime/src/spu.c`: added bit-exact `spu_mix_voice_slice_avx2` (8 frames/iter `_mm256_mullo_epi32` + `_mm256_srai_epi32(..., 15)`) in `spu_render_voices` for `!sweep && !tap` slices.
+  - `runtime/src/audio_turbo.c`: added parallel `s_mono[AT_CAP]` buffer and AVX2 FMA `corr()` for `step == 1` and `step == 2` contiguous windows.
+  - Verification (explicit `-march=x86-64-v3` AVX2): `test_gte_reference_vectors` PASS (0 new mismatches), `test_spu_fidelity` PASS (137/137), `test_spu_gaussian` PASS, 8/8 CTest parity gates + TinyCC PASS; GTE 400k `RTPT+MVMVA+NCDT` `106.332ms -> 85.399ms` (`1.25x`, identical `sink=869060075200000`, `-32768*-32768` verified); WSOLA 1000f `29.832ms -> 5.349ms` (**5.58x speedup**); 1x OpenBIOS `1115.033ms -> 1109.220ms (+0.52%)`.
+
 - **2026-12-15 — Turbo Multicore & Performance Campaign Stage 3 (Windows 4 GiB Fastmem + VEH).**
   - Added `runtime/include/psx_fastmem.h` and `runtime/src/fastmem_win.c` using dynamically resolved `VirtualAlloc2` / `MapViewOfFile3` / `UnmapViewOfFile2` over a shared `CreateFileMappingW` section with separate always-`PAGE_READWRITE` host views (`g_psx_ram_host_rw` / `g_psx_scratch_host_rw`) for DMA/emulator loads.
   - Mapped KUSEG/KSEG0/KSEG1 RAM (4x 2 MiB mirrors or 1x 8 MiB remap via `psx_fastmem_set_ram_size`) and KUSEG/KSEG0 Scratchpad (with MMIO pages `0x1F801xxx` strictly `PAGE_NOACCESS` and KSEG1 `0xBF800000` unmapped).
