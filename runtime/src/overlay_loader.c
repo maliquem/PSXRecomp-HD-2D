@@ -15,7 +15,11 @@
 /* Out-of-line copy of the header-inline CPU charge for the overlay callback
  * table: overlay DLLs publish their accumulated CPU charge here, into the
  * same function native code charges (no scaling at this boundary). */
-static void overlay_cpu_charge(uint32_t cycles) { psx_cpu_charge(cycles); }
+static void overlay_cpu_charge(uint32_t cycles) {
+    if (cycles == 0u) { psx_cyc_batch_flush(); return; }
+    psx_cpu_charge(cycles);
+    if (g_psx_cyc_batch) psx_cyc_batch_flush();
+}
 #include "lockstep.h"
 #include "overlay_posix.h"
 #include "psx_memory.h"
