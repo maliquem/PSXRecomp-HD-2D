@@ -10450,17 +10450,22 @@ static bool local_mouse_live(int override_word) {
 }
 
 static int turbo_preview_scale_cfg(void) {
-    static int s_cfg = -1;
-    if (s_cfg < 0) {
+    static int s_cfg = -1; /* -1 = unread, -2 = unset/empty (auto), >=0 = explicit */
+    if (s_cfg == -1) {
         const char *e = std::getenv("PSX_TURBO_PREVIEW_SCALE");
-        int v = (e && e[0]) ? std::atoi(e) : 2;
-        s_cfg = (v <= 0) ? 0 : (v > GL_MAX_INTERNAL_SCALE ? GL_MAX_INTERNAL_SCALE : v);
+        if (e && e[0]) {
+            const int v = std::atoi(e);
+            s_cfg = (v <= 0) ? 0 : (v > GL_MAX_INTERNAL_SCALE ? GL_MAX_INTERNAL_SCALE : v);
+        } else {
+            s_cfg = -2;
+        }
     }
-    return s_cfg;
+    return (s_cfg == -2) ? ((g_render_thread > 0) ? 0 : 2) : s_cfg;
 }
 /* Temporarily steps internal scale down during explicit manual/benchmark
- * fast-forward (PSX_TURBO_PREVIEW_SCALE, default 2 = 480p; 0 = off) and
- * restores the exact pre-turbo scale before the first 1x frame presents. */
+ * fast-forward (PSX_TURBO_PREVIEW_SCALE: 0 = off, 1..GL_MAX_INTERNAL_SCALE;
+ * default auto = 0 when g_render_thread > 0, else 2 = 480p) and restores the
+ * exact pre-turbo scale before the first 1x frame presents. */
 static void turbo_preview_scale_update(bool explicit_ff) {
     static int s_saved_scale = 0;
     static int s_enabled_dyn = 0;
