@@ -35,6 +35,10 @@ int  at_pull(int16_t *out, int out_cap, int want, int compress);
 void at_jump_direct(void);
 /* Frames held, not yet played (latency the compressor adds). */
 int  at_backlog(void);
+/* Returns 1 if WSOLA still needs audio frames for the next grain window, or 0
+ * when compressing with sufficient backlog already buffered (safe to decimate
+ * intermediate SPU blocks in turbo). */
+int  at_needs_grain_window(void);
 /* Observability (TCP audio_turbo): grains made, ratio measured, frames
  * skipped by an overflow jump, the mode (0 direct, 1 compressing). */
 void at_stats(uint64_t *grains, double *ratio, uint64_t *jumps, int *mode);

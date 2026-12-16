@@ -112,6 +112,7 @@ extern "C" uint32_t g_guest_last_store_addr, g_guest_last_store_val;
 #include "spu.h"
 #include "audio_trace.h"
 #include "audio_turbo.h"
+#include "spu_thread.h"
 #include "audio_music.h"
 #include "spu_shadow.h"
 
@@ -1925,9 +1926,25 @@ static int           g_fmv_skip_no_xa_hold  = 4;
  * otherwise the pacer holds 59.94 Hz and present must not wait on the swap. */
 static int           g_low_latency_input = 1;
 /* [video] render_thread (docs/RENDER_THREAD.md): the GL backend runs on its
- * own thread. Started at the first vblank once the context and every startup
- * GL call are done; s_render_thread_tried keeps it to one attempt. */
-static int           g_render_thread = 0;
+ * own thread. Tri-state: -1 = auto (enabled on >=4 logical cores for OpenGL /
+ * sdl_gpu when not headless/capture/lockstep), 0 = off, 1 = on. */
+static int           g_render_thread = -1;
+extern "C" int       g_turbo_active = 0;
+static int           g_cfg_turbo_icache_fast = 1;
+static int           g_turbo_benchmark_mode = 0;
+static uint64_t      g_turbo_benchmark_frames = 0;
+
+extern "C" int psx_turbo_shortcuts_allowed(void) {
+    extern int g_ls_mode;
+    extern int g_psx_netplay_seen;
+    extern volatile int g_ds_recording;
+    extern int g_precise_mode;
+    extern int g_psx_selfcheck_phase;
+    return (g_turbo_active != 0 && !g_ls_mode && !g_psx_netplay_seen &&
+            !g_ds_recording && !g_precise_mode && !g_psx_selfcheck_phase) ? 1 : 0;
+}
+
+static void update_turbo_fastpath_state(int turbo_active);
 static int           g_render_thread_frames = 2;
 /* [video] frame_generation (docs/FRAME_GENERATION.md), with the render thread. */
 static int           g_frame_generation = 0;
@@ -2089,7 +2106,8 @@ static void quality_apply_video_globals(const PSXRecompV4::RuntimeConfig& r) {
     g_video_pgxp_seam             = r.video_pgxp_seam;
     g_video_pgxp_depth_threshold  = (float)r.video_pgxp_depth_threshold;
     g_video_pgxp_depth_tolerance  = (float)r.video_pgxp_depth_tolerance;
-    g_render_thread      = r.video_render_thread ? 1 : 0;
+    if (r.video_render_thread_set)
+        g_render_thread  = r.video_render_thread ? 1 : 0;
     g_present_thread     = r.video_present_thread ? 1 : 0;
     g_frame_generation   = r.video_frame_generation ? 1 : 0;
     g_frame_generation_method = r.video_frame_generation_method;
@@ -4756,6 +4774,7 @@ static void shutdown_runtime(void) {
     overlay_autocapture_shutdown();
     overlay_capture_wait_pending();
     overlay_capture_write_json();
+    spu_thread_stop();
     if (sdl_audio_device) {
         psx_sdl_audio_clear(sdl_audio_device);
         psx_sdl_audio_close(sdl_audio_device);   /* stops the pull callback */
@@ -4773,6 +4792,7 @@ static void teardown_game_session_keep_lobby(void) {
     psx_netplay_shutdown();
     psx_rewind_shutdown();
     memcard_flush_all();
+    spu_thread_stop();
     if (sdl_audio_device) {
         psx_sdl_audio_clear(sdl_audio_device);
         psx_sdl_audio_close(sdl_audio_device);
@@ -4857,6 +4877,22 @@ extern "C" void psx_mod_set_music_voice_classifier(uint32_t (*music_voices)(void
 }
 extern "C" void psx_mod_music_changed(void) { am_music_changed(); }
 
+static void update_turbo_fastpath_state(int turbo_active) {
+    extern int g_golden_on;
+    g_turbo_active = turbo_active ? 1 : 0;
+    const int allowed = psx_turbo_shortcuts_allowed();
+    g_psx_icache_turbo_skip = (allowed && g_cfg_turbo_icache_fast) ? 1u : 0u;
+    spu_set_turbo_decimate(allowed && !g_golden_on && (!sdl_audio_device || !at_needs_grain_window()));
+}
+
+static void spu_thread_host_sink(const int16_t *pcm, int frames, void *userdata) {
+    (void)userdata;
+    if (!sdl_audio_device || !s_drc_ready || frames <= 0) return;
+    psx_sdl_audio_lock(sdl_audio_device);
+    rab_push(&s_drc, pcm, frames);
+    psx_sdl_audio_unlock(sdl_audio_device);
+}
+
 static void sdl_audio_pump(bool discard_output = false) {
     /* Guest-cycle SPU advance must not depend on host audio device/backpressure.
      * Win↔Linux rollback forked on aux/spu when one peer skipped spu_render
@@ -4918,6 +4954,7 @@ static void sdl_audio_pump(bool discard_output = false) {
     spu_catch_up();
     if (g_audio_cycle_resync) {
         /* Savestate/rewind load: queued output belongs to the old timeline. */
+        spu_thread_flush_sync();
         spu_output_flush();
         am_reset();
         at_reset();
@@ -4978,7 +5015,39 @@ static void sdl_audio_pump(bool discard_output = false) {
             s_at_acc = 0.0;
         }
         s_at_last = now;
-        if ((turbo_audio_mode() == 2 && am_ready()) || am_active()) {
+        const int use_am = ((turbo_audio_mode() == 2 && am_ready()) || am_active()) ? 1 : 0;
+        if (!use_am) {
+            static int s_spu_worker_tried = 0;
+            if (!s_spu_worker_tried) {
+                s_spu_worker_tried = 1;
+                if (SDL_GetNumLogicalCPUCores() >= 4)
+                    spu_thread_start(spu_thread_host_sink, nullptr);
+            }
+            if (spu_thread_active() && frames <= SPU_THREAD_MAX_FRAMES) {
+                SpuAudioJob job;
+                std::memcpy(job.samples, sdl_audio_buf, (size_t)frames * 2u * sizeof(int16_t));
+                job.frames = frames;
+                job.compress = compress;
+                job.want = want;
+                job.host_volume = host_volume_get();
+                if (sdl_audio_fadein_left > 0) {
+                    const int ramp = sdl_audio_fadein_left < frames ? sdl_audio_fadein_left : frames;
+                    job.fade_g0 = 1.0f - (float)sdl_audio_fadein_left / (float)sdl_audio_fade_samples;
+                    job.fade_g1 = 1.0f - (float)(sdl_audio_fadein_left - ramp) / (float)sdl_audio_fade_samples;
+                    job.fade_frames = ramp;
+                    sdl_audio_fadein_left -= ramp;
+                } else {
+                    job.fade_g0 = 1.0f;
+                    job.fade_g1 = 1.0f;
+                    job.fade_frames = 0;
+                }
+                if (spu_thread_submit(&job)) return;
+                spu_thread_flush_sync();
+            }
+        } else {
+            spu_thread_flush_sync();
+        }
+        if (use_am) {
             /* mode 2: the music at its own tempo (audio_music.h) */
             frames = am_pump(sdl_audio_buf, frames, s_at_out, 44100, want, s_pm_fast_forward,
                              turbo_audio_mode() == 2);
@@ -5263,6 +5332,11 @@ static void runtime_perf_frame_begin() {
             now - g_runtime_perf.last_frame_exit_counter;
     }
     runtime_perf_bench_tick(now);
+    if (g_turbo_benchmark_mode && g_turbo_benchmark_frames > 0 &&
+        s_frame_count >= g_turbo_benchmark_frames) {
+        shutdown_runtime();
+        std::_Exit(0);
+    }
 }
 
 static void runtime_perf_frame_end() {
@@ -10733,7 +10807,8 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
 
     /* Render passes (render_pass.c) stay off while presentation is sped up. */
     s_presentation_fast_forward =
-        (turbo_loads_active || fmv_skip_active || hidden_ff) ? 1 : 0;
+        (turbo_loads_active || fmv_skip_active || hidden_ff || g_turbo_benchmark_mode) ? 1 : 0;
+    update_turbo_fastpath_state(s_presentation_fast_forward || s_pm_fast_forward);
 
     /* Guest-affecting per-frame services run on EVERY guest frame, before any
      * presentation early-out (headless, TCP turbo, load/FMV present skips).
@@ -10820,6 +10895,7 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
             ff_refused_down = 0;
         }
         s_pm_fast_forward = ff_wanted ? 1 : 0;
+        update_turbo_fastpath_state(s_presentation_fast_forward || s_pm_fast_forward);
         if (ff_wanted) {
             const int mult = manual_fast_forward_multiplier();
             const int present_every = (mult < 0) ? 4 : (mult <= 4 ? 2 : 4);
@@ -19100,6 +19176,11 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(argv[i], "--hidden-window") == 0) {
             g_hidden_window = 1;
             force_no_launcher = true;
+        } else if (std::strcmp(argv[i], "--turbo-benchmark") == 0) {
+            g_turbo_benchmark_mode = 1;
+            force_no_launcher = true;
+        } else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+            g_turbo_benchmark_frames = (uint64_t)std::strtoull(argv[++i], nullptr, 10);
         } else if (std::strcmp(argv[i], "--netplay") == 0) {
             net_cfg.enabled = 1;
         } else if (std::strcmp(argv[i], "--net-slot") == 0 && i + 1 < argc) {
@@ -19387,7 +19468,7 @@ int main(int argc, char** argv) {
                 }
                 psx_dma_set_mdec_batch(gc.runtime.mdec_dma_batch);
                 psx_gpu_set_pgxp_idle_hold(gc.runtime.pgxp_idle_hold);
-                psx_game_core_configure(gc.runtime.game_core ? 1 : 0);
+                psx_game_core_configure(gc.runtime.game_core_set ? (gc.runtime.game_core ? 1 : 0) : -1);
                 {   /* [runtime] overlay_precompile (the request in the frame tick) */
                     const char *pe = std::getenv("PSX_OVERLAY_PRECOMPILE");
                     g_overlay_precompile = pe && pe[0] ? (pe[0] == '1')
@@ -19502,7 +19583,8 @@ int main(int argc, char** argv) {
             g_low_latency_input = gc.runtime.video_low_latency_input ? 1 : 0;
             gl_renderer_set_texture_window_batching(
                 gc.runtime.video_texture_window_batching ? 1 : 0);
-            g_render_thread = gc.runtime.video_render_thread ? 1 : 0;
+            if (gc.runtime.video_render_thread_set)
+                g_render_thread = gc.runtime.video_render_thread ? 1 : 0;
             g_frame_generation = gc.runtime.video_frame_generation ? 1 : 0;
             g_frame_generation_method = gc.runtime.video_frame_generation_method;
             /* [timing] guest_cycle_scale is a title constant from game.toml
@@ -22098,12 +22180,32 @@ session_reboot:
     if (const char* e = std::getenv("PSX_GL_TEXWIN_BATCH"))
         gl_renderer_set_texture_window_batching((*e && *e != '0') ? 1 : 0);
     /* [video] render_thread A/B; PSX_RENDER_THREAD_FRAMES bounds frames in
-     * flight (default 2). */
+     * flight (default 2). Tri-state auto (-1) enables render_thread on >=4
+     * logical cores with OpenGL / sdl_gpu when not headless/capture/lockstep. */
+    if (const char* e = std::getenv("PSX_TURBO_BENCH")) {
+        if (e[0] && e[0] != '0') g_turbo_benchmark_mode = 1;
+    }
+    if (const char* e = std::getenv("PSX_TURBO_ICACHE_FAST")) {
+        g_cfg_turbo_icache_fast = (e[0] && e[0] != '0') ? 1 : 0;
+    }
+    if (const char* e = std::getenv("PSX_RENDER_THREAD")) {
+        g_render_thread = (*e && *e != '0') ? 1 : 0;
+    } else if (g_render_thread < 0) {
+        extern int g_ls_mode;
+        extern int g_psx_netplay_seen;
+        extern volatile int g_ds_recording;
+        extern int g_psx_selfcheck_phase;
+        const int logical_cores = SDL_GetNumLogicalCPUCores();
+        const int gl_capable = (g_video_renderer == 1 || g_video_renderer == 3);
+        g_render_thread = (!g_headless && !g_hidden_window && !g_psx_selfcheck_phase &&
+                           !g_ls_mode && !g_psx_netplay_seen && !g_ds_recording &&
+                           logical_cores >= 4 && gl_capable) ? 1 : 0;
+    }
+    if (g_headless && !std::getenv("PSX_GAME_CORE"))
+        psx_game_core_configure(0);
     g_render_thread_pref = g_render_thread;
     g_present_thread_pref = g_present_thread;
     g_frame_generation_pref = g_frame_generation;
-    if (const char* e = std::getenv("PSX_RENDER_THREAD"))
-        g_render_thread = (*e && *e != '0') ? 1 : 0;
     if (const char* e = std::getenv("PSX_PRESENT_THREAD"))
         g_present_thread = (*e && *e != '0') ? 1 : 0;
     if (const char* e = std::getenv("PSX_PRESENT_THREAD_SLOTS"))

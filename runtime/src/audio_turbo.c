@@ -218,6 +218,16 @@ int at_backlog(void) {
     return (int)(s_mode ? s_end - s_prev - AT_HS : s_end - s_rd) + (s_fin_n - s_fin_off);
 }
 
+int at_needs_grain_window(void) {
+    if (!s_mode) return 1;
+    const double target = (double)AT_HS * s_ratio + (double)AT_MARGIN;
+    const int64_t held = s_end - s_prev;
+    /* Keep a full margin past the next hop so WSOLA never starves; once
+     * comfortably ahead of the next grain window, intermediate turbo blocks
+     * do not need Gaussian/reverb synthesis. */
+    return ((double)held < target + (double)AT_N) ? 1 : 0;
+}
+
 void at_stats(uint64_t *grains, double *ratio, uint64_t *jumps, int *mode) {
     *grains = s_grains;
     *ratio = s_ratio;

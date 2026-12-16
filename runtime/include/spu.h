@@ -22,6 +22,12 @@ uint64_t spu_output_overflow_drops(void);
 /* Host gate: while it returns nonzero (rollback resimulation, FMV-skip mute)
  * rendered samples advance SPU state but are not queued. */
 void spu_set_output_gate(int (*suppressed)(void));
+/* Turbo decimation fast-path: when enabled (strictly under Turbo with
+ * lockstep/netplay/recording/precise/selfcheck all off and WSOLA grain window
+ * full), advances all guest-visible voice/ADSR/ENDX/CD/noise/capture_pos state
+ * identically while skipping Gaussian interpolation, shadow tap, and reverb. */
+void spu_set_turbo_decimate(int enabled);
+int  spu_get_turbo_decimate(void);
 
 typedef struct SpuDebugInfo {
     uint32_t ctrl;

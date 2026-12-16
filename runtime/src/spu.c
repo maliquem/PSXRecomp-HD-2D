@@ -1228,6 +1228,116 @@ void spu_init(void) {
     spu_output_flush();
 }
 
+static int s_turbo_decimate = 0;
+
+#ifndef SPUC
+void spu_set_turbo_decimate(int enabled) { s_turbo_decimate = enabled ? 1 : 0; }
+int  spu_get_turbo_decimate(void) { return s_turbo_decimate; }
+#endif
+
+static void decode_block_header_only(SpuVoice *v) {
+    uint32_t addr = v->cur_addr & (SPU_RAM_SIZE - 1u);
+    if (addr + 16u > SPU_RAM_SIZE) addr = 0;
+
+    const uint8_t *block;
+    static const uint8_t silent_end[16] = { 0, 1 };
+    if (v->sample_bank) {
+        uint32_t bank = v->sample_bank;
+        block = bank < SPU_SAMPLE_BANKS && sample_banks[bank].data &&
+            addr <= sample_banks[bank].bytes - 16u ? sample_banks[bank].data + addr : silent_end;
+    } else {
+        block = spu_ram + addr;
+    }
+
+    uint8_t flags = block[1];
+    if (flags & 0x04u) {
+        v->repeat_addr = addr;
+        int v_idx = (int)(v - voices);
+        if (v_idx >= 0 && v_idx < SPU_VOICE_COUNT && !v->sample_bank)
+            spu_regs[(uint32_t)v_idx * 8u + 7u] = (uint16_t)(addr >> 3);
+    }
+    v->flags = flags;
+    v->sample_idx = 0;
+    v->cur_addr = (addr + 16u) & (SPU_RAM_SIZE - 1u);
+    if (flags & 0x01u) {
+        int v_idx = (int)(v - voices);
+        if (v_idx >= 0 && v_idx < SPU_VOICE_COUNT) {
+            endx_latch |= (1u << v_idx);
+        }
+    }
+}
+
+/* Faithful Turbo decimation fast-path: advances every guest-visible register
+ * and hardware counter (ADPCM cur_addr/repeat_addr/flags/ENDX, ADSR phase and
+ * env_level, main/voice sweeps, CD FIFO, capture_pos, noise LFSR, rev_phase)
+ * while skipping 4-tap Gaussian interpolation, shadow tap, and FIR/IIR reverb
+ * for discarded intermediate turbo slices. */
+static void spu_turbo_decimate_block(int16_t *out_stereo, int frames,
+                                     int mix_voices, uint16_t ctrl) {
+    memset(out_stereo, 0, (size_t)frames * 2u * sizeof(int16_t));
+
+    const uint16_t main_l_reg = spu_regs[reg_index(0x1F801D80u)];
+    const uint16_t main_r_reg = spu_regs[reg_index(0x1F801D82u)];
+    if ((main_l_reg | main_r_reg) & 0x8000u) {
+        for (int f = 0; f < frames; f++) {
+            sweep_env_step(&sweep_main_env[0], main_l_reg);
+            sweep_env_step(&sweep_main_env[1], main_r_reg);
+        }
+    }
+
+    for (int v = 0; v < mix_voices; v++) {
+        const uint16_t rl = voice_reg(v, 0), rr = voice_reg(v, 1);
+        if ((rl | rr) & 0x8000u) {
+            for (int f = 0; f < frames; f++) {
+                sweep_env_step(&sweep_voice_env[v][0], rl);
+                sweep_env_step(&sweep_voice_env[v][1], rr);
+            }
+        }
+        SpuVoice *vp = &voices[v];
+        if (!vp->active) continue;
+        const uint32_t adsr_raw = voice_adsr_raw(v);
+        const uint32_t pitch = voice_pitch_mod(voice_reg(v, 2), 0, 0);
+        for (int f = 0; f < frames; f++) {
+            if (vp->sample_idx >= SPU_BLOCK_SAMPLES) {
+                const int next_sample = vp->sample_idx - SPU_BLOCK_SAMPLES;
+                if (vp->flags & 0x01u) {
+                    vp->cur_addr = vp->repeat_addr & (SPU_RAM_SIZE - 1u);
+                    if (vp->flags & 0x02u) {
+                        spu_event_record(SPU_EV_END_LOOP, v, vp->repeat_addr);
+                    } else {
+                        spu_event_record(SPU_EV_END_STOP, v, vp->cur_addr);
+                        vp->adsr_phase = ADSR_RELEASE;
+                        vp->adsr_divider = 0;
+                        vp->env_level = 0;
+                    }
+                }
+                decode_block_header_only(vp);
+                vp->sample_idx = next_sample;
+            }
+            spu_adsr_tick(&vp->env_level, &vp->adsr_divider, &vp->adsr_phase, adsr_raw);
+            if (vp->adsr_phase == ADSR_RELEASE && vp->env_level == 0) {
+                vp->active = 0;
+                break;
+            }
+            vp->phase += pitch;
+            vp->sample_idx += (int)(vp->phase >> 12);
+            vp->phase &= 0xFFFu;
+        }
+    }
+
+    const int cd_on = (ctrl & 0x0001u) != 0;
+    for (int f = 0; f < frames; f++) {
+        int16_t cd_l = 0, cd_r = 0;
+        if (!cd_audio_pop(&cd_l, &cd_r) && cd_on && cd_push_frames != 0)
+            cd_underflow_frames++;
+        noise_clock(ctrl);
+    }
+    capture_pos = (capture_pos + (uint32_t)frames * 2u) & 0x3FFu;
+    rev_phase ^= (frames & 1);
+    render_frames += (uint64_t)frames;
+    last_peak = 0;
+}
+
 static void spu_render_block(int16_t* out_stereo, int frames) {
     if (!out_stereo || frames <= 0) return;
 
@@ -1247,6 +1357,14 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
         for (int v = 0; v < mix_voices; v++) {
             if (voices[v].active) { any_voice = 1; break; }
         }
+    }
+
+    if (s_turbo_decimate && enabled &&
+        voice_pmon_mask() == 0u &&
+        spu_voice_major_ok(frames, mix_voices, ctrl, rev_wren)) {
+        g_spu_blocks++;
+        spu_turbo_decimate_block(out_stereo, frames, mix_voices, ctrl);
+        return;
     }
 
     /* Shadow tap: arm recording for this block if the float SPU shadow is on.

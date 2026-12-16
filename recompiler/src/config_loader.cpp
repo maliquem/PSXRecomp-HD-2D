@@ -775,6 +775,7 @@ static RuntimeConfig parse_runtime_block(const toml::value& cfg, const fs::path&
     }
     if (runtime.contains("game_core")) {
         rt.game_core = toml::find<bool>(runtime, "game_core");
+        rt.game_core_set = true;
     }
     if (runtime.contains("idle_skip_store_counters")) {
         rt.idle_skip_store_counters =
@@ -1389,6 +1390,7 @@ static RuntimeConfig parse_runtime_block(const toml::value& cfg, const fs::path&
         }
         if (video.contains("render_thread")) {
             rt.video_render_thread = toml::find<bool>(video, "render_thread");
+            rt.video_render_thread_set = true;
         }
         if (video.contains("present_thread")) {
             rt.video_present_thread = toml::find<bool>(video, "present_thread");

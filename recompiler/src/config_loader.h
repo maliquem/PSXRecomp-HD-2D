@@ -421,6 +421,7 @@ struct RuntimeConfig {
     // included (Windows CPU Sets; only with SMT and 4+ cores). Moves only where
     // threads run. PSX_GAME_CORE=0/1 overrides it for one run.
     bool                  game_core = false;
+    bool                  game_core_set = false;
     // idle_skip_store_counter_sites: the audited loop sites (block-edge PCs
     // the detector anchors on) where the store-counter extension may skip.
     // Unlisted sites are never skipped; an empty list disables the extension.
@@ -787,6 +788,7 @@ struct RuntimeConfig {
     // Guest-visible results are identical (docs/RENDER_THREAD.md). Off by
     // default; PSX_RENDER_THREAD=0/1 overrides.
     bool                  video_render_thread = false;
+    bool                  video_render_thread_set = false;
 
     // frame_generation: with render_thread, the render thread draws
     // in-between frames at the display's refresh from the last two game

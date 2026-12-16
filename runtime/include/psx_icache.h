@@ -9,6 +9,7 @@ extern "C" {
 
 extern uint32_t g_psx_icache_tv[1024];
 extern int g_psx_icache_active;
+extern uint8_t g_psx_icache_turbo_skip;
 extern int g_ls_replay_active;
 void psx_icache_reset(void);
 void psx_icache_fetch(CPUState *cpu, uint32_t addr);

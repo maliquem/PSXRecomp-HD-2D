@@ -213,6 +213,13 @@ on a fixed region -> next.
 
 ## 5. Status / Log (update every session)
 
+- **2026-12-15 — Turbo Multicore & Performance Campaign Stage 1 (Turbo Fast-Path & Multicore Offload).**
+  - Tri-state auto-activation (`-1=auto`) for `render_thread` (`runtime/src/main.cpp`) and `game_core` (`runtime/src/game_core.c`) on >=4 logical cores, with `PSX_RENDER_THREAD=0`/`PSX_GAME_CORE=0` kill-switches and `video_render_thread_set`/`game_core_set` tracking (`recompiler/src/config_loader.{h,cpp}`).
+  - Safe auto-suppression of PGXP during Turbo frame-skip (`gpu.c`: `psx_pgxp_affects_guest_nclip()`, `turbo_pgxp_skip_allowed()` gated on `!g_ls_mode && !g_psx_netplay_seen && !g_ds_recording && !g_precise_mode && !g_psx_selfcheck_phase` and `PSX_TURBO_PGXP_SKIP=0`).
+  - Lock-free 256-slot SPSC SPU/WSOLA worker thread (`runtime/include/spu_thread.h`, `runtime/src/spu_thread.c`, `audio_turbo.c:at_needs_grain_window()`) and Turbo SPU decimation fast-path (`spu.c:spu_turbo_decimate_block`) preserving all guest-visible ADPCM/ADSR/ENDX/CD/noise/capture_pos state.
+  - Optional Turbo I-Cache fast bypass (`psx_icache.{h,c}`, `psx_gpr_locals.h`: `g_psx_icache_turbo_skip`, KUSEG/KSEG0 cached lines only, `PSX_TURBO_ICACHE_FAST=0`).
+  - Verification: 8/8 CTest parity gates PASS, TinyCC overlay build PASS; 1x OpenBIOS uncapped `1092.781ms -> 1087.439ms (+0.49%)`; WSOLA 400-frame emu-thread offload `10.280ms -> 4.661ms (2.21x emu speedup)`.
+
 - **2026-12-15 — Turbo Multicore & Performance Campaign Phase 0 (Baseline).**
   Configured `perfhelper.toml` at repo root and built baseline Release (`clang 22.1.8`, `-march=x86-64-v3`, `runtime/build-base` + `recompiler/build`).
   - Gates: `gte_reference_vectors_test` PASS, `spu_fidelity_test` PASS, `spu_gaussian_test` PASS (+5 SPU/interp tests PASS); TinyCC (`tcc.exe`) overlay preamble build PASS; `interpreter_perf_guards` (`runtime/tests/test_interpreter_perf_guards.py`) pre-existing baseline FAIL (`unloaded manifest pages are not generation-watched`, already `DISABLED TRUE` in `recompiler/CMakeLists.txt:1489`).

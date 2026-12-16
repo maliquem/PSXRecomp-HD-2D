@@ -27,6 +27,7 @@ int psx_icache_enabled(void) {
 /* One tag per cached instruction word (psx_icache_core.h). */
 uint32_t g_psx_icache_tv[1024];
 int g_psx_icache_active = -1;
+uint8_t g_psx_icache_turbo_skip = 0;
 
 /* Whole-call shadow: a transactional view of the cache tags so an AOT/diff
  * shadow replay can evolve the cache from the recorded entry state and then
@@ -79,8 +80,16 @@ void psx_icache_fetch_miss(CPUState* cpu, uint32_t addr) {
 #ifdef PSX_ENABLE_BLOCK_CYCLES
     if (g_psx_icache_active < 0) g_psx_icache_active = psx_icache_enabled();
     if (!g_psx_icache_active) return;
+    const int uncached = psx_fetch_uncached(addr);
+    if (g_psx_icache_turbo_skip && !uncached) {
+        /* Turbo I-Cache fast bypass on cached KUSEG/KSEG0 lines only: keeps
+         * uncached KSEG1 wait-state timing intact so busy-wait loops do not
+         * spin extra iterations to reach VBlank. */
+        g_psx_icache_tv[(addr & 0xFFCu) >> 2] = addr;
+        return;
+    }
     uint32_t cycles;
-    if (!icache_fetch(g_psx_icache_tv, addr, psx_fetch_uncached(addr), &cycles)) return;
+    if (!icache_fetch(g_psx_icache_tv, addr, uncached, &cycles)) return;
 
     /* A miss stalls the fetch, which uses up the time a pending load was giving back. */
     g_psx_icache_misses++;

@@ -1357,9 +1357,12 @@ extern "C" void gte_nclip_stats_reset(void) {
     s_nclip_func_dropped = s_nclip_site_dropped = 0;
 }
 static int s_nclip_exact_enabled = 1;
+static int s_nclip_exact_ever_used = 0;
 extern "C" void gte_nclip_exact_set_enabled(int on) { s_nclip_exact_enabled = on ? 1 : 0; }
 extern "C" int gte_nclip_exact_enabled(void) { return s_nclip_exact_enabled; }
+extern "C" int gte_nclip_exact_sign_used(void) { return s_nclip_exact_ever_used; }
 extern "C" int32_t gte_nclip_exact_sign(int32_t native_mac0, uint32_t pc) {
+    s_nclip_exact_ever_used = 1;
     const int32_t native = native_mac0 < 0 ? -1 : (native_mac0 > 0 ? 1 : 0);
     const bool usable = s_nclip_exact_enabled && s_nclip_last_precise_valid &&
                         native_mac0 == s_nclip_last_native;

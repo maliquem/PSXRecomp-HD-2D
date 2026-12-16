@@ -29,16 +29,19 @@
 #include <stdlib.h>
 
 static int s_core = -1;
-static int s_config = 0;
+static int s_config = -1; /* -1 = auto, 0 = off, 1 = on */
 
-void psx_game_core_configure(int on) { s_config = on ? 1 : 0; }
+void psx_game_core_configure(int on) { s_config = (on < 0) ? -1 : (on ? 1 : 0); }
 
 int psx_game_core_index(void) { return s_core; }
 
 static int game_core_wanted(void) {
     const char *env = getenv("PSX_GAME_CORE");
-    if (env && env[0]) return env[0] == '1';
-    return s_config;
+    if (env && env[0]) return env[0] != '0';
+    if (s_config >= 0) return s_config;
+    /* Auto: reserve a dedicated physical core when the host has >= 4 cores +
+     * SMT (checked inside psx_game_core_reserve). */
+    return 1;
 }
 
 #ifndef _WIN32

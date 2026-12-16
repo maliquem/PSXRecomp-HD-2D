@@ -127,7 +127,8 @@ static inline __attribute__((always_inline)) int psx_b2_lwc2_quiet(uint32_t pack
 
 #define PSX_B2_ICACHE(addr, OUT) do {                                            \
         const uint32_t _b2a = (addr);                                             \
-        if (__builtin_expect(g_psx_icache_tv[(_b2a & 0xFFCu) >> 2] != _b2a, 0)) { \
+        if (__builtin_expect(!g_psx_icache_turbo_skip &&                          \
+                             g_psx_icache_tv[(_b2a & 0xFFCu) >> 2] != _b2a, 0)) { \
             OUT psx_icache_fetch_miss(cpu, _b2a);                                 \
         }                                                                         \
     } while (0)
@@ -282,7 +283,8 @@ PSX_LN_LOAD_(uint32_t, psx_ln_lwc2,      4u, (packed & 3u) + 4u, 0u)
 
 #define PSX_LN_ICACHE(addr, OUT) do {                                            \
         const uint32_t _b2a = (addr);                                             \
-        if (__builtin_expect(g_psx_icache_tv[(_b2a & 0xFFCu) >> 2] != _b2a, 0)) { \
+        if (__builtin_expect(!g_psx_icache_turbo_skip &&                          \
+                             g_psx_icache_tv[(_b2a & 0xFFCu) >> 2] != _b2a, 0)) { \
             PSX_LN_PUB(); OUT psx_icache_fetch_miss(cpu, _b2a);                   \
         }                                                                         \
     } while (0)

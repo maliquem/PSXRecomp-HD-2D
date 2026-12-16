@@ -505,6 +505,7 @@ set(PSXRECOMP_RUNTIME_SOURCES
     ${PSXRECOMP_ROOT}/runtime/src/audio_shadow.c
     ${PSXRECOMP_ROOT}/runtime/src/audio_trace.c
     ${PSXRECOMP_ROOT}/runtime/src/audio_turbo.c
+    ${PSXRECOMP_ROOT}/runtime/src/spu_thread.c
     ${PSXRECOMP_ROOT}/runtime/src/audio_music.c
     ${PSXRECOMP_ROOT}/runtime/src/spu_clone_sfx.c
     ${PSXRECOMP_ROOT}/runtime/src/spu_clone_music.c

@@ -9483,10 +9483,32 @@ static uint64_t s_draw_skip_frames, s_draw_skip_drawn, s_draw_skip_prims;
  * in the same bracket as a speculative pass while that geometry is computed.
  * Host state only: never with an NCLIP that gives the guest PGXP's sign. */
 static int s_draw_skip_ahead, s_draw_skip_plan, s_draw_skip_held;
+static int s_mod_turbo_pgxp_skip_override = -1; /* -1 = auto, 0 = off, 1 = on */
 static uint64_t s_draw_skip_held_frames;
+
+extern int gte_nclip_exact_sign_used(void);
+extern int psx_turbo_shortcuts_allowed(void);
+
+int psx_pgxp_affects_guest_nclip(void) {
+    if (pgxp_culling() || ws_precise_nclip_cfg || ws_nclip_site_count > 0)
+        return 1;
+    if (gte_nclip_exact_sign_used())
+        return 1;
+    return 0;
+}
+
+static int turbo_pgxp_skip_allowed(void) {
+    const char *env = getenv("PSX_TURBO_PGXP_SKIP");
+    if (env && env[0] == '0') return 0;
+    if (s_mod_turbo_pgxp_skip_override >= 0) return s_mod_turbo_pgxp_skip_override;
+    if (!psx_turbo_shortcuts_allowed()) return 0;
+    return !psx_pgxp_affects_guest_nclip();
+}
+
 void psx_mod_set_turbo_pgxp_skip(int on) {
     const char *e = getenv("PSX_TURBO_PGXP_SKIP");
-    s_draw_skip_ahead = (on && !(e && e[0] == '0')) ? 1 : 0;
+    s_mod_turbo_pgxp_skip_override = (on && !(e && e[0] == '0')) ? 1 : 0;
+    s_draw_skip_ahead = s_mod_turbo_pgxp_skip_override;
 }
 static void draw_skip_hold(int hold) {
     if (s_draw_skip_held && pgxp_test_suppress_depth() == 0)
@@ -10133,7 +10155,8 @@ static void gp1_display_area_start(uint32_t val) {
         s_display_flips++;
         s_draw_skip_shown_dropped = s_draw_skip_dropped;   /* the frame this flip shows */
         s_draw_skip_dropped = 0;
-        if (s_draw_skip_ahead && !pgxp_culling() && !ws_precise_nclip_cfg) {
+        if ((s_draw_skip_ahead || turbo_pgxp_skip_allowed()) &&
+            !pgxp_culling() && !ws_precise_nclip_cfg) {
             s_draw_skip = s_draw_skip_plan;
             s_draw_skip_plan = psx_turbo_skip_next_frame(1);
             draw_skip_hold(s_draw_skip_plan);
