@@ -2245,7 +2245,7 @@ extern "C" int psx_turbo_skip_next_frame(int lead) {
                        ((t_ready - (double)s_turbo_last_present) >= max_gap);
     const int can_draw = (s_run >= min_skip) || escape;
     const int shown = want_draw && can_draw;
-    const int skip = !shown && s_run < 30;
+    const int skip = !shown && s_run < 120;
     s_turbo_min_skip_holding = (skip && want_draw && !can_draw) ? 1 : 0;
     if (!skip) s_covered = s_turbo_next_present;
     s_run = skip ? s_run + 1 : 0;
@@ -4968,7 +4968,21 @@ static void sdl_audio_pump(bool discard_output = false) {
      * (queue full / !drc / no device) while the other kept advancing. */
     const uint32_t bytes_per_frame = sizeof(int16_t) * 2u;
     const bool legacy = audio_legacy_mode();
+    const bool use_turbo_pipe = !legacy && (turbo_audio_mode() > 0 || at_backlog() > 0 || am_active());
     static int had_audio = 0;
+    static uint32_t s_drc_cached_fill_ms = 0;
+    auto drc_note_stats = [](const rab_stats &st) {
+        static uint64_t prev_underruns = 0;
+        extern int g_audio_unmute_resync;
+        if (g_audio_unmute_resync) {
+            prev_underruns = st.underrun_events;
+            g_audio_unmute_resync = 0;
+        } else if (st.underrun_events > prev_underruns) {
+            audio_trace_event(AUDIO_EV_UNDERRUN,
+                              (uint32_t)(st.underrun_events - prev_underruns), 1);
+            prev_underruns = st.underrun_events;
+        }
+    };
     uint32_t queued = 0;   /* RENDER event b: bytes (legacy) / fill ms (bridge) */
     int host_queue_ok = 0;
 
@@ -4992,26 +5006,17 @@ static void sdl_audio_pump(bool discard_output = false) {
             host_queue_ok = 1;
         }
     } else if (sdl_audio_device && !legacy && s_drc_ready) {
-        /* Surface bridge underruns (counted on the SDL audio thread) into the
-         * event ring from this thread — the event ring is single-writer.
-         * Across a turbo mute the ring intentionally runs dry (the pump stops
-         * while the callback keeps pulling); those dry pulls are the mute,
-         * not gaps — resync past them instead of reporting them. */
-        rab_stats st;
-        psx_sdl_audio_lock(sdl_audio_device);
-        rab_get_stats(&s_drc, &st);
-        psx_sdl_audio_unlock(sdl_audio_device);
-        static uint64_t prev_underruns = 0;
-        extern int g_audio_unmute_resync;
-        if (g_audio_unmute_resync) {
-            prev_underruns = st.underrun_events;
-            g_audio_unmute_resync = 0;
-        } else if (st.underrun_events > prev_underruns) {
-            audio_trace_event(AUDIO_EV_UNDERRUN,
-                              (uint32_t)(st.underrun_events - prev_underruns), 1);
-            prev_underruns = st.underrun_events;
+        /* When the turbo time-compressor pipeline is idle, fold stats read into
+         * the single rab_push lock below to halve SDL_LockAudioStream traffic. */
+        if (use_turbo_pipe) {
+            rab_stats st;
+            psx_sdl_audio_lock(sdl_audio_device);
+            rab_get_stats(&s_drc, &st);
+            psx_sdl_audio_unlock(sdl_audio_device);
+            drc_note_stats(st);
+            s_drc_cached_fill_ms = (uint32_t)st.last_fill_ms;
         }
-        queued = (uint32_t)st.last_fill_ms;
+        queued = s_drc_cached_fill_ms;
         host_queue_ok = 1;
     }
 
@@ -5060,7 +5065,7 @@ static void sdl_audio_pump(bool discard_output = false) {
 
     frames = host_frames;
     int16_t *obuf = sdl_audio_buf;
-    if (!legacy && (turbo_audio_mode() > 0 || at_backlog() > 0 || am_active())) {
+    if (use_turbo_pipe) {
         /* The fast-forward's time compressor (audio_turbo.h): every frame goes
          * through it; under the manual fast-forward it hands the bridge what
          * the wall clock plays (the SPU made N times that), else the input as
@@ -5155,9 +5160,15 @@ static void sdl_audio_pump(bool discard_output = false) {
          * SDL_QueueAudio. Lock guards the SPSC ring against the pull callback.
          * The T3 tap moves to sdl_drc_callback: what the device actually
          * receives is the bridge's device-rate output, not this buffer. */
+        rab_stats st;
         psx_sdl_audio_lock(sdl_audio_device);
         rab_push(&s_drc, obuf, frames);
+        if (!use_turbo_pipe) rab_get_stats(&s_drc, &st);
         psx_sdl_audio_unlock(sdl_audio_device);
+        if (!use_turbo_pipe) {
+            drc_note_stats(st);
+            s_drc_cached_fill_ms = (uint32_t)st.last_fill_ms;
+        }
     }
 }
 
