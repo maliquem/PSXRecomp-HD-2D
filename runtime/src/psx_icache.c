@@ -71,7 +71,7 @@ void psx_icache_reset(void) {
 
 uint64_t g_psx_icache_misses = 0;   /* TCP core_rates */
 
-void psx_icache_fetch_miss(CPUState* cpu, uint32_t addr) {
+PSX_COLD_HELPER void psx_icache_fetch_miss(CPUState* cpu, uint32_t addr) {
     { extern int g_ls_replay_active;
       /* Ordinary lockstep replay must not perturb the shared cache. The whole-
        * call shadow owns a private transactional cache view and may evolve it. */

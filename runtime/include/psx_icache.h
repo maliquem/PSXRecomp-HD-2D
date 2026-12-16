@@ -2,6 +2,7 @@
 #define PSXRECOMP_PSX_ICACHE_H
 
 #include "cpu_state.h"
+#include "psx_abi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,7 +14,7 @@ extern uint8_t g_psx_icache_turbo_skip;
 extern int g_ls_replay_active;
 void psx_icache_reset(void);
 void psx_icache_fetch(CPUState *cpu, uint32_t addr);
-void psx_icache_fetch_miss(CPUState *cpu, uint32_t addr);
+PSX_COLD_HELPER void psx_icache_fetch_miss(CPUState *cpu, uint32_t addr);
 
 /* FFFE0130h (BCC) bits, psx-spx memorycontrol.md. */
 #define PSX_BIU_ICACHE_ENABLE 0x800u  /* IS1 */

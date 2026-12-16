@@ -1466,6 +1466,22 @@ extern "C" __attribute__((noinline)) void psx_pgxp_muldiv(struct CPUState *cpu, 
     }
 }
 
+extern "C" PSX_COLD_HELPER void psx_pgxp_load_pm(struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
+    psx_pgxp_load(cpu, instr, addr, value);
+}
+extern "C" PSX_COLD_HELPER void psx_pgxp_store_pm(struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
+    psx_pgxp_store(cpu, instr, addr, value);
+}
+extern "C" PSX_COLD_HELPER void psx_pgxp_alu_pm(struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2) {
+    psx_pgxp_alu(cpu, instr, result, s1, s2);
+}
+extern "C" PSX_COLD_HELPER void psx_pgxp_muldiv_pm(struct CPUState *cpu, uint32_t instr, uint32_t hi, uint32_t lo, uint32_t s1, uint32_t s2) {
+    psx_pgxp_muldiv(cpu, instr, hi, lo, s1, s2);
+}
+extern "C" PSX_COLD_HELPER void psx_pgxp_cop2_pm(struct CPUState *cpu, uint32_t instr, uint32_t value, uint32_t addr) {
+    psx_pgxp_cop2(cpu, instr, value, addr);
+}
+
 /* ------------------------------------------------------------------------- */
 /* GTE producer                                                               */
 /* ------------------------------------------------------------------------- */

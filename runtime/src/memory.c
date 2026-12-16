@@ -2770,8 +2770,8 @@ uint32_t psx_cyc_lwc2_read_host(CPUState* cpu, uint32_t addr) {
 
 /* [recompiler] cpu_timing = "block": a load outside main RAM and the
  * scratchpad (psx_cyc.h psx_blk_load_*): its access cost, then the read. */
-uint32_t psx_blk_load_slow(uint32_t packed, CPUState* cpu, uint32_t addr,
-                           uint32_t size, uint32_t compl_cost) {
+PSX_COLD_HELPER uint32_t psx_blk_load_slow(uint32_t packed, CPUState* cpu, uint32_t addr,
+                                           uint32_t size, uint32_t compl_cost) {
     (void)cpu;
     psx_cpu_charge(psx_blk_access_cost(packed, addr & 0x1FFFFFFFu, size, compl_cost));
     if (size == 1u) return psx_read_byte(addr);

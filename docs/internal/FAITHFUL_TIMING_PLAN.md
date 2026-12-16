@@ -213,6 +213,12 @@ on a fixed region -> next.
 
 ## 5. Status / Log (update every session)
 
+- **2026-12-15 — Turbo Multicore & Performance Campaign Stage 2 (`PSX_PRESERVE_MOST` ABI + `psx_edge.h` forward-edge trim).**
+  - Added C11/TinyCC-safe `runtime/include/psx_abi.h` (`PSX_PRESERVE_MOST`, `PSX_COLD_HELPER`, `PSX_LIKELY`, `PSX_UNLIKELY`, guarded by `defined(__clang__) && defined(__x86_64__) && !defined(__TINYC__)`).
+  - Annotated cold helpers with `PSX_COLD_HELPER`: `psx_ln_{load_word,load_half,load_byte,lwc2,store_word,store_half,store_byte,edge}_cold`, `psx_cyc_charge_edge_slow`, `psx_blk_load_slow`, `psx_icache_fetch_miss`, plus ABI-safe `preserve_most` wrappers `psx_slice_block_cold` and `psx_pgxp_*_pm` (keeping `OverlayCallbacks.slice_block` and `PGXPHooks` on standard C ABI).
+  - Added `psx_edge_irq_fast_fwd` / `psx_edge_quiet_fwd` (`psx_edge.h`), `PSX_LN_EDGE_FWD` / `PSX_B2_EDGE_FWD` (`psx_gpr_locals.h`), and forward-branch detection (`resume_pc > current_block_pc`) in `recompiler/src/gpr_locals.cpp` to eliminate 14 inline global `g_psx_idle_edge` stores per forward edge.
+  - Verification: 8/8 CTest parity gates PASS, TinyCC (`tcc.exe`) check with `psx_abi.h`/`psx_gpr_locals.h`/`psx_edge.h` PASS, `psxrecomp-game.exe` built cleanly; synthetic `PSX_LN_*` stack operands reduced `22 -> 18` (-18.2%). (Note: OpenBIOS uncapped `1181.5 -> 1244.4ms` reflects uncached KSEG1 ROM calling `psx_icache_fetch_miss` hot; cached KSEG0/KUSEG games hit >97% I-Cache so `preserve_most` stays strictly cold.)
+
 - **2026-12-15 — Turbo Multicore & Performance Campaign Stage 1 (Turbo Fast-Path & Multicore Offload).**
   - Tri-state auto-activation (`-1=auto`) for `render_thread` (`runtime/src/main.cpp`) and `game_core` (`runtime/src/game_core.c`) on >=4 logical cores, with `PSX_RENDER_THREAD=0`/`PSX_GAME_CORE=0` kill-switches and `video_render_thread_set`/`game_core_set` tracking (`recompiler/src/config_loader.{h,cpp}`).
   - Safe auto-suppression of PGXP during Turbo frame-skip (`gpu.c`: `psx_pgxp_affects_guest_nclip()`, `turbo_pgxp_skip_allowed()` gated on `!g_ls_mode && !g_psx_netplay_seen && !g_ds_recording && !g_precise_mode && !g_psx_selfcheck_phase` and `PSX_TURBO_PGXP_SKIP=0`).

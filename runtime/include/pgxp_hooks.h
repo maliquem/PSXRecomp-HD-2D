@@ -37,6 +37,7 @@
  */
 
 #include <stdint.h>
+#include "psx_abi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,6 +63,15 @@ void psx_pgxp_store (struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32
 void psx_pgxp_alu   (struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2);
 void psx_pgxp_muldiv(struct CPUState *cpu, uint32_t instr, uint32_t hi, uint32_t lo, uint32_t s1, uint32_t s2);
 void psx_pgxp_cop2  (struct CPUState *cpu, uint32_t instr, uint32_t value, uint32_t addr);
+#if !defined(PSX_OVERLAY_DLL_BUILD)
+/* Preserve-most wrappers for static executable call sites (keeps PGXPHooks
+ * function-pointer ABI untouched for overlay DLLs). */
+PSX_COLD_HELPER void psx_pgxp_load_pm  (struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value);
+PSX_COLD_HELPER void psx_pgxp_store_pm (struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value);
+PSX_COLD_HELPER void psx_pgxp_alu_pm   (struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2);
+PSX_COLD_HELPER void psx_pgxp_muldiv_pm(struct CPUState *cpu, uint32_t instr, uint32_t hi, uint32_t lo, uint32_t s1, uint32_t s2);
+PSX_COLD_HELPER void psx_pgxp_cop2_pm  (struct CPUState *cpu, uint32_t instr, uint32_t value, uint32_t addr);
+#endif
 
 /* Forwarder table for overlay DLLs (OverlayCallbacks.pgxp). Appended-last
  * member semantics apply: a NULL pointer (older host) means "no shadowing". */
@@ -111,13 +121,19 @@ extern uint32_t g_pgxp_mem_skip;   /* pgxp_session.cpp */
 #define PGXP_STORE(instr, addr, val)             psx_pgxp_store(cpu, (instr), (addr), (val))
 #else
 #define PGXP_LOAD(instr, addr, val) \
-    do { if (PGXP_MEM_ON(instr)) psx_pgxp_load(cpu, (instr), (addr), (val)); } while (0)
+    do { if (PGXP_MEM_ON(instr)) psx_pgxp_load_pm(cpu, (instr), (addr), (val)); } while (0)
 #define PGXP_STORE(instr, addr, val) \
-    do { if (PGXP_MEM_ON(instr)) psx_pgxp_store(cpu, (instr), (addr), (val)); } while (0)
+    do { if (PGXP_MEM_ON(instr)) psx_pgxp_store_pm(cpu, (instr), (addr), (val)); } while (0)
 #endif
+#if defined(PSX_OVERLAY_DLL_BUILD)
 #define PGXP_ALU(instr, res, s1, s2)             psx_pgxp_alu(cpu, (instr), (res), (s1), (s2))
 #define PGXP_MULDIV(instr, hi, lo, s1, s2)       psx_pgxp_muldiv(cpu, (instr), (hi), (lo), (s1), (s2))
 #define PGXP_COP2(instr, val, addr)              psx_pgxp_cop2(cpu, (instr), (val), (addr))
+#else
+#define PGXP_ALU(instr, res, s1, s2)             psx_pgxp_alu_pm(cpu, (instr), (res), (s1), (s2))
+#define PGXP_MULDIV(instr, hi, lo, s1, s2)       psx_pgxp_muldiv_pm(cpu, (instr), (hi), (lo), (s1), (s2))
+#define PGXP_COP2(instr, val, addr)              psx_pgxp_cop2_pm(cpu, (instr), (val), (addr))
+#endif
 #if defined(PSX_OVERLAY_DLL_BUILD)
 /* Overlay DLLs cannot see the mask: every class, the exact shadowing. */
 #define PGXP_ALU_K(k, instr, res, s1, s2)        PGXP_ALU(instr, res, s1, s2)

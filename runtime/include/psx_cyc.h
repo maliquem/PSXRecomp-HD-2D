@@ -28,6 +28,7 @@
 #define PSX_CYC_H
 
 #include <stdint.h>
+#include "psx_abi.h"
 #include <string.h>
 #if defined(_MSC_VER)
 #include <intrin.h>       /* MSVC intrinsics: _BitScanForward (no __builtin_ctz) */
@@ -549,8 +550,8 @@ static inline uint32_t psx_blk_lwc2_read(uint32_t packed, CPUState* cpu, uint32_
 #else
 /* Main RAM and scratchpad inline; everything else (devices, BIOS, the
  * recording modes) through memory.c. */
-uint32_t psx_blk_load_slow(uint32_t packed, CPUState* cpu, uint32_t addr,
-                           uint32_t size, uint32_t compl_cost);
+PSX_COLD_HELPER uint32_t psx_blk_load_slow(uint32_t packed, CPUState* cpu, uint32_t addr,
+                                           uint32_t size, uint32_t compl_cost);
 #define PSX_BLK_LOAD_FN(T, name, size)                                          \
     static inline T name(uint32_t packed, CPUState* cpu, uint32_t addr,        \
                          uint32_t rt, uint32_t reg_mask) {                     \

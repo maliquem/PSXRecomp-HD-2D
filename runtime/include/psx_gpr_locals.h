@@ -18,6 +18,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "psx_abi.h"
 #include "psx_runtime.h"
 #include "psx_icache.h"
 #include "psx_cyc.h"
@@ -136,15 +137,28 @@ static inline __attribute__((always_inline)) int psx_b2_lwc2_quiet(uint32_t pack
         const uint32_t _b2c = (n);                                                \
         if (!psx_cyc_charge_quiet(_b2c)) { OUT psx_cyc_charge_edge_slow(_b2c); }  \
     } while (0)
+/* Quiet forward-edge check (no 14 inline global writes to g_psx_idle_edge). */
+static inline int psx_edge_quiet_fwd(CPUState* cpu, uint32_t resume_pc) {
+    if (g_psx_cyc_batch && g_psx_cyc_gate) return 0;
+    if (g_psx_cyc_batch) psx_cyc_batch_flush();
+    return psx_edge_irq_fast_fwd(cpu, resume_pc);
+}
+
 #define PSX_B2_EDGE(pc, OUT, IN) do {                                             \
         const uint32_t _b2p = (pc);                                               \
         if (__builtin_expect(!psx_edge_quiet(cpu, _b2p), 0)) {                    \
             OUT psx_check_interrupts_at_inline(cpu, _b2p); IN                     \
         }                                                                         \
     } while (0)
+#define PSX_B2_EDGE_FWD(pc, OUT, IN) do {                                         \
+        const uint32_t _b2p = (pc);                                               \
+        if (__builtin_expect(!psx_edge_quiet_fwd(cpu, _b2p), 0)) {                \
+            OUT psx_check_interrupts_at_inline(cpu, _b2p); IN                     \
+        }                                                                         \
+    } while (0)
 #define PSX_B2_SLICE(addr, n, se, OUT, IN) do {                                   \
         if (__builtin_expect(g_psx_precise_slice != 0, 0)) {                      \
-            OUT if (psx_slice_block_impl(cpu, (addr), (n), (se))) return; IN      \
+            OUT if (psx_slice_block_cold(cpu, (addr), (n), (se))) return; IN      \
         }                                                                         \
     } while (0)
 #define PSX_B2_LOADW(packed, addr, rt, mask, OUT) ({                              \
@@ -211,15 +225,16 @@ extern uint32_t g_guest_last_store_addr, g_guest_last_store_val;
  * keeps the mode words and the gate it has read across guest stores. */
 extern uint8_t g_psx_ram_arr[];
 extern uint8_t g_psx_scratch_arr[];
-/* psx_cycles.c: the B2 forms' uncommon paths, one call each. */
-uint32_t psx_ln_load_word_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
-uint16_t psx_ln_load_half_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
-uint8_t  psx_ln_load_byte_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
-uint32_t psx_ln_lwc2_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
-void psx_ln_store_word_cold(CPUState* cpu, uint32_t addr, uint32_t val);
-void psx_ln_store_half_cold(CPUState* cpu, uint32_t addr, uint16_t val);
-void psx_ln_store_byte_cold(CPUState* cpu, uint32_t addr, uint8_t val);
-void psx_ln_edge_cold(CPUState* cpu, uint32_t resume_pc);
+/* psx_cycles.c: the B2 forms' uncommon paths, one call each (preserve_most). */
+PSX_COLD_HELPER uint32_t psx_ln_load_word_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
+PSX_COLD_HELPER uint16_t psx_ln_load_half_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
+PSX_COLD_HELPER uint8_t  psx_ln_load_byte_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
+PSX_COLD_HELPER uint32_t psx_ln_lwc2_cold(uint32_t packed, CPUState* cpu, uint32_t addr);
+PSX_COLD_HELPER void psx_ln_store_word_cold(CPUState* cpu, uint32_t addr, uint32_t val);
+PSX_COLD_HELPER void psx_ln_store_half_cold(CPUState* cpu, uint32_t addr, uint16_t val);
+PSX_COLD_HELPER void psx_ln_store_byte_cold(CPUState* cpu, uint32_t addr, uint8_t val);
+PSX_COLD_HELPER void psx_ln_edge_cold(CPUState* cpu, uint32_t resume_pc);
+PSX_COLD_HELPER int  psx_slice_block_cold(CPUState* cpu, uint32_t block_addr, uint32_t bcyc, int side_effects);
 #ifdef __cplusplus
 }
 #endif
@@ -300,9 +315,16 @@ PSX_LN_LOAD_(uint32_t, psx_ln_lwc2,      4u, (packed & 3u) + 4u, 0u)
             OUT psx_ln_edge_cold(cpu, _b2p); IN                                   \
         }                                                                         \
     } while (0)
+#define PSX_LN_EDGE_FWD(pc, OUT, IN) do {                                         \
+        const uint32_t _b2p = (pc);                                               \
+        PSX_LN_PUB();                                                             \
+        if (__builtin_expect(!psx_edge_quiet_fwd(cpu, _b2p), 0)) {                \
+            OUT psx_ln_edge_cold(cpu, _b2p); IN                                   \
+        }                                                                         \
+    } while (0)
 #define PSX_LN_SLICE(addr, n, se, OUT, IN) do {                                   \
         if (__builtin_expect(g_psx_precise_slice != 0, 0)) {                      \
-            PSX_LN_PUB(); OUT if (psx_slice_block_impl(cpu, (addr), (n), (se))) return; IN \
+            PSX_LN_PUB(); OUT if (psx_slice_block_cold(cpu, (addr), (n), (se))) return; IN \
         }                                                                         \
     } while (0)
 #define PSX_LN_LOAD_FORM(T, fast, slow, packed, addr, rt, mask, OUT) ({           \
@@ -354,6 +376,7 @@ PSX_LN_LOAD_(uint32_t, psx_ln_lwc2,      4u, (packed & 3u) + 4u, 0u)
 #define PSX_B2_ICACHE(addr, OUT)                  psx_icache_fetch(cpu, (addr))
 #define PSX_B2_CHARGE(n, OUT)                     psx_cyc_charge(n)
 #define PSX_B2_EDGE(pc, OUT, IN)                  psx_check_interrupts_at(cpu, (pc))
+#define PSX_B2_EDGE_FWD(pc, OUT, IN)              psx_check_interrupts_at(cpu, (pc))
 #define PSX_B2_SLICE(addr, n, se, OUT, IN) \
     do { if (psx_slice_block(cpu, (addr), (n), (se))) return; } while (0)
 #define PSX_B2_LOADW(packed, addr, rt, mask, OUT) psx_blk_load_word((packed), cpu, (addr), (rt), (mask))
@@ -374,6 +397,7 @@ PSX_LN_LOAD_(uint32_t, psx_ln_lwc2,      4u, (packed & 3u) + 4u, 0u)
 #define PSX_LN_ICACHE(addr, OUT)                   PSX_B2_ICACHE(addr, OUT)
 #define PSX_LN_CHARGE(n, OUT)                      PSX_B2_CHARGE(n, OUT)
 #define PSX_LN_EDGE(pc, OUT, IN)                   PSX_B2_EDGE(pc, OUT, IN)
+#define PSX_LN_EDGE_FWD(pc, OUT, IN)               PSX_B2_EDGE_FWD(pc, OUT, IN)
 #define PSX_LN_SLICE(addr, n, se, OUT, IN)         PSX_B2_SLICE(addr, n, se, OUT, IN)
 #define PSX_LN_LOADW(packed, addr, rt, mask, OUT)  PSX_B2_LOADW(packed, addr, rt, mask, OUT)
 #define PSX_LN_LOADH(packed, addr, rt, mask, OUT)  PSX_B2_LOADH(packed, addr, rt, mask, OUT)

@@ -479,9 +479,41 @@ std::string gpr_localize_body(const std::string& body, int flush_max,
     };
 
     // 4. Rewrite.
+    auto parse_hex_pc = [](const std::string& expr, uint32_t& out) -> bool {
+        size_t pos = 0;
+        if (expr.size() >= 3 && expr[0] == '0' && (expr[1] == 'x' || expr[1] == 'X')) pos = 2;
+        else return false;
+        uint32_t val = 0;
+        size_t digits = 0;
+        for (; pos < expr.size(); pos++) {
+            char ch = expr[pos];
+            if (ch >= '0' && ch <= '9') { val = (val << 4) | (uint32_t)(ch - '0'); digits++; }
+            else if (ch >= 'a' && ch <= 'f') { val = (val << 4) | (uint32_t)(ch - 'a' + 10); digits++; }
+            else if (ch >= 'A' && ch <= 'F') { val = (val << 4) | (uint32_t)(ch - 'A' + 10); digits++; }
+            else if ((ch == 'u' || ch == 'U') && pos + 1 == expr.size()) break;
+            else return false;
+        }
+        if (digits == 0 || digits > 8) return false;
+        out = val;
+        return true;
+    };
+    auto parse_block_label_pc = [](const std::string& lbl, uint32_t& out) -> bool {
+        if (lbl.rfind("block_", 0) != 0 || lbl.size() != 14) return false;
+        uint32_t val = 0;
+        for (size_t k = 6; k < 14; k++) {
+            char ch = lbl[k];
+            if (ch >= '0' && ch <= '9') val = (val << 4) | (uint32_t)(ch - '0');
+            else if (ch >= 'a' && ch <= 'f') val = (val << 4) | (uint32_t)(ch - 'a' + 10);
+            else if (ch >= 'A' && ch <= 'F') val = (val << 4) | (uint32_t)(ch - 'A' + 10);
+            else return false;
+        }
+        out = val;
+        return true;
+    };
     std::string out_text;
     out_text.reserve(s.size() + s.size() / 2);
     RegSet cur = 0;
+    uint32_t current_block_pc = 0;
     for (size_t i = 0; i < lines.size(); i++) {
         const LineScan& sc = scans[i];
         std::string line = lines[i];
@@ -491,6 +523,8 @@ std::string gpr_localize_body(const std::string& body, int flush_max,
             continue;
         }
         if (!sc.label.empty()) {
+            uint32_t bpc = 0;
+            if (parse_block_label_pc(sc.label, bpc)) current_block_pc = bpc;
             const Seg& g = segs[line_seg[i]];
             out_text += line;
             if (g.flush && g.in) {
@@ -532,11 +566,14 @@ std::string gpr_localize_body(const std::string& body, int flush_max,
                 if (a.size() != 1) return keep("args:" + c.name);
                 edits.push_back({c.name_at, c.close + 1, fam + "CHARGE(" + a[0] + ", " + out_st + ")"});
                 break;
-            case Kind::Edge:
+            case Kind::Edge: {
                 if (a.size() != 2) return keep("args:" + c.name);
+                uint32_t rpc = 0;
+                const bool is_fwd = current_block_pc != 0 && parse_hex_pc(a[1], rpc) && rpc > current_block_pc;
                 edits.push_back({c.name_at, c.close + 1,
-                                 fam + "EDGE(" + a[1] + ", " + out_st + ", " + in_text(i) + ")"});
+                                 fam + (is_fwd ? "EDGE_FWD(" : "EDGE(") + a[1] + ", " + out_st + ", " + in_text(i) + ")"});
                 break;
+            }
             case Kind::Slice: {
                 if (a.size() != 4) return keep("args:" + c.name);
                 // if (psx_slice_block(cpu, A, N, S)) return;

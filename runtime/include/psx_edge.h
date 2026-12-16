@@ -27,6 +27,7 @@
 #if !defined(PSX_OVERLAY_DLL_BUILD)
 
 #include <stdint.h>
+#include "psx_abi.h"
 #include "cpu_state.h"
 #include "psx_cycles.h"
 
@@ -128,6 +129,30 @@ static inline int psx_edge_irq_fast(CPUState* cpu, uint32_t resume_pc) {
     return 0;
 }
 
+/* Forward-edge fast check: a forward branch (resume_pc > block_leader_pc)
+ * cannot form an idle polling loop. Avoids the 14 inline global writes to
+ * g_psx_idle_edge; if an idle streak was mid-flight, falls back to the cold
+ * helper to reset it cleanly outside the hot path. */
+static inline int psx_edge_irq_fast_fwd(CPUState* cpu, uint32_t resume_pc) {
+    if (PSX_LIKELY(!g_psx_guest_time_frozen)) {
+        const uint32_t sw = cpu->cop0[13] & cpu->cop0[12] & 0x0300u;
+        if (PSX_LIKELY(((i_stat & i_mask) | sw) == 0u &&
+            !(g_psx_in_exception | g_psx_defer_switch_pending | g_psx_netplay_seen |
+              g_ls_suppress_record | g_dirty_safe_resume_pc) &&
+            ((g_psx_irq_fast_maintenance + 1u) & 0x3FFFu) != 0u)) {
+            if (PSX_UNLIKELY(g_idle_skip_enabled > 0 &&
+                             (g_psx_idle_edge.streak > 0 || g_psx_idle_edge.pc == resume_pc))) {
+                return 0;
+            }
+            g_psx_last_interrupt_check_pc = resume_pc;
+            g_psx_last_interrupt_check_cycle = psx_cycle_count;
+            g_psx_irq_fast_maintenance++;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 #if defined(__clang__) || defined(__GNUC__)
 __attribute__((flatten))
 #endif
@@ -154,7 +179,7 @@ static inline void psx_check_interrupts_at_inline(CPUState* cpu, uint32_t resume
 #if !defined(PSX_COSIM)
 /* psx_cyc_charge, out of line (psx_cycles.c): the uncommon case below used to inline a second copy
  * of its checks at every charge site, 12.5% of the largest generated function (perf study M1). */
-void psx_cyc_charge_edge_slow(uint32_t cycles);
+PSX_COLD_HELPER void psx_cyc_charge_edge_slow(uint32_t cycles);
 static inline void psx_cyc_charge_edge(uint32_t cycles) {
     const uint32_t prior = g_psx_cyc_batch, sum = prior + cycles;
 #if defined(__GNUC__) || defined(__clang__)

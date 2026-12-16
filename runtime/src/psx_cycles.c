@@ -28,7 +28,7 @@ uint64_t psx_cycle_count = 0;
 
 #if !defined(PSX_COSIM)
 /* psx_edge.h psx_cyc_charge_edge's uncommon case, kept out of the generated code. */
-__attribute__((noinline)) void psx_cyc_charge_edge_slow(uint32_t cycles) { psx_cyc_charge(cycles); }
+PSX_COLD_HELPER void psx_cyc_charge_edge_slow(uint32_t cycles) { psx_cyc_charge(cycles); }
 #endif
 uint32_t g_psx_gcs_recip_q16 = 65536u;
 uint32_t g_psx_gcs_frac = 0u;
@@ -1380,20 +1380,20 @@ int psx_store_byte_quiet(CPUState* cpu, uint32_t addr, uint8_t val);
 void psx_store_word(CPUState* cpu, uint32_t addr, uint32_t val);
 void psx_store_half(CPUState* cpu, uint32_t addr, uint16_t val);
 void psx_store_byte(CPUState* cpu, uint32_t addr, uint8_t val);
-__attribute__((noinline)) uint32_t psx_ln_load_word_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
+PSX_COLD_HELPER uint32_t psx_ln_load_word_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
     return psx_blk_load_word_edge(packed, cpu, addr, 0u, 0u);
 }
-__attribute__((noinline)) uint16_t psx_ln_load_half_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
+PSX_COLD_HELPER uint16_t psx_ln_load_half_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
     return psx_blk_load_half_edge(packed, cpu, addr, 0u, 0u);
 }
-__attribute__((noinline)) uint8_t psx_ln_load_byte_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
+PSX_COLD_HELPER uint8_t psx_ln_load_byte_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
     return psx_blk_load_byte_edge(packed, cpu, addr, 0u, 0u);
 }
-__attribute__((noinline)) uint32_t psx_ln_lwc2_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
+PSX_COLD_HELPER uint32_t psx_ln_lwc2_cold(uint32_t packed, CPUState* cpu, uint32_t addr) {
     return psx_blk_lwc2_read_edge(packed, cpu, addr);
 }
 #define PSX_LN_STORE_COLD(T, kind)                                                 \
-    __attribute__((noinline)) void psx_ln_store_##kind##_cold(CPUState* cpu, uint32_t addr, T val) { \
+    PSX_COLD_HELPER void psx_ln_store_##kind##_cold(CPUState* cpu, uint32_t addr, T val) { \
         const int k = psx_store_##kind##_quiet(cpu, addr, val);                    \
         if (k == 1) return;                                                        \
         if (k == 0) cpu->write_##kind(addr, val);                                  \
@@ -1403,7 +1403,10 @@ PSX_LN_STORE_COLD(uint32_t, word)
 PSX_LN_STORE_COLD(uint16_t, half)
 PSX_LN_STORE_COLD(uint8_t, byte)
 #undef PSX_LN_STORE_COLD
-__attribute__((noinline)) void psx_ln_edge_cold(CPUState* cpu, uint32_t resume_pc) {
+PSX_COLD_HELPER void psx_ln_edge_cold(CPUState* cpu, uint32_t resume_pc) {
     psx_check_interrupts_at_inline(cpu, resume_pc);
+}
+PSX_COLD_HELPER int psx_slice_block_cold(CPUState* cpu, uint32_t block_addr, uint32_t bcyc, int side_effects) {
+    return psx_slice_block_impl(cpu, block_addr, bcyc, side_effects);
 }
 #endif
