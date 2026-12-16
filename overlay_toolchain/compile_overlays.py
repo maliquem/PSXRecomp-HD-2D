@@ -6700,7 +6700,8 @@ def main():
         cg = codegen_ver(args.runtime_include)
         ch = codegen_hash(args.runtime_include)
         gh = overlay_config_hash(args.recompiler, args.game_toml)
-        cache_dir = os.path.join(args.out_dir, game_id, args.compiler, cache_arch_abi(),
+        cache_tier_dir = 'gcc' if args.compiler == 'clang' else args.compiler
+        cache_dir = os.path.join(args.out_dir, game_id, cache_tier_dir, cache_arch_abi(),
                                  cache_tag(args.runtime_include, args.recompiler,
                                            args.game_toml, args.flavor))
         os.makedirs(cache_dir, exist_ok=True)

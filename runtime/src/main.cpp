@@ -1931,7 +1931,7 @@ static int           g_low_latency_input = 1;
  * sdl_gpu when not headless/capture/lockstep), 0 = off, 1 = on. */
 static int           g_render_thread = -1;
 extern "C" int       g_turbo_active = 0;
-static int           g_cfg_turbo_icache_fast = 1;
+static int           g_cfg_turbo_icache_fast = 0;
 static int           g_turbo_benchmark_mode = 0;
 static uint64_t      g_turbo_benchmark_frames = 0;
 
@@ -1941,7 +1941,8 @@ extern "C" int psx_turbo_shortcuts_allowed(void) {
     extern volatile int g_ds_recording;
     extern int g_precise_mode;
     extern int g_psx_selfcheck_phase;
-    return (g_turbo_active != 0 && !g_ls_mode && !g_psx_netplay_seen &&
+    extern int g_golden_on;
+    return (g_turbo_active != 0 && !g_golden_on && !g_ls_mode && !g_psx_netplay_seen &&
             !g_ds_recording && !g_precise_mode && !g_psx_selfcheck_phase) ? 1 : 0;
 }
 
@@ -4883,7 +4884,10 @@ static void update_turbo_fastpath_state(int turbo_active) {
     extern int g_golden_on;
     g_turbo_active = turbo_active ? 1 : 0;
     const int allowed = psx_turbo_shortcuts_allowed();
-    g_psx_icache_turbo_skip = (allowed && g_cfg_turbo_icache_fast) ? 1u : 0u;
+    /* Guest-cycle-affecting I-Cache bypass is restricted strictly to explicit
+     * user/benchmark Turbo (never 1x presentation fast-forward / turbo-loads). */
+    const int explicit_turbo = (s_pm_fast_forward || g_turbo_benchmark_mode) ? 1 : 0;
+    g_psx_icache_turbo_skip = (allowed && explicit_turbo && g_cfg_turbo_icache_fast) ? 1u : 0u;
     spu_set_turbo_decimate(allowed && !g_golden_on && (!sdl_audio_device || !at_needs_grain_window()));
 }
 
@@ -22199,7 +22203,7 @@ session_reboot:
         extern int g_psx_selfcheck_phase;
         const int logical_cores = SDL_GetNumLogicalCPUCores();
         const int gl_capable = (g_video_renderer == 1 || g_video_renderer == 3);
-        g_render_thread = (!g_headless && !g_hidden_window && !g_psx_selfcheck_phase &&
+        g_render_thread = (!g_headless && !g_psx_selfcheck_phase &&
                            !g_ls_mode && !g_psx_netplay_seen && !g_ds_recording &&
                            logical_cores >= 4 && gl_capable) ? 1 : 0;
     }
