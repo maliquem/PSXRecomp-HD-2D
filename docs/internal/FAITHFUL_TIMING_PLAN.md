@@ -213,6 +213,14 @@ on a fixed region -> next.
 
 ## 5. Status / Log (update every session)
 
+- **2026-12-15 — Turbo Multicore & Performance Campaign Stage 5 (Tiered Overlays + ABI v32 / Codegen v19).**
+  - Bumped `PSX_OVERLAY_ABI_VERSION` `31 -> 32` and `PSX_OVERLAY_CODEGEN_VER` `18 -> 19` (`runtime/include/overlay_api.h`) and appended the 8 direct Fastmem & lean-memory pointers (`fastmem_base_ptr`, `ram_base`, `scratch_base`, `ram_mask_ptr`, `store_page_table`, `text_line_bitmap`, `cyc_batch_ptr`, `cyc_gate_ptr`) to `OverlayCallbacks`.
+  - Populated all 8 ABI v32 callbacks in `runtime/src/overlay_loader.c` and added thread-safe `overlay_loader_queue_tier1_swap` / `overlay_loader_apply_pending_tier1_swaps` safe-point hot-swap (guarded strictly by `s_active_depth == 0` so Tier-0 `.t0.dll` handles are never freed while active on the CPS stack).
+  - Wired `PSX_SHARD_UPGRADED` stdout pipe parsing and frame-boundary swap drain into `runtime/src/autocompile.c`.
+  - Enabled inline ABI v32 Fastmem RAM/Scratchpad loads for `PSX_OVERLAY_TIER >= 1` Clang shards in `runtime/include/overlay_dispatch_preamble.c.inc` while keeping Tier-0 TinyCC 100% compatible.
+  - Added `--tier {0,1,tiered}` / `--clang`, `_compile_dll_clang_tier1` (`-O3 -march=x86-64-v3 -fno-math-errno -fomit-frame-pointer`, `BELOW_NORMAL_PRIORITY_CLASS`, atomic `.tmp.dll -> .dll` rename + `PSX_SHARD_UPGRADED`), and `compile_tiered_shard` to `overlay_toolchain/compile_overlays.py`.
+  - Verification: 8/8 CTest parity gates PASS, TinyCC (`tcc.exe`) PASS with `psx_abi.h`/`psx_fastmem.h`/`psx_gpr_locals.h`/`psx_edge.h`/`overlay_api.h`; end-to-end Tier-0 TCC -> Tier-1 Clang `-O3` + ABI v32 Fastmem hot-swap (`4M` overlay loads): `23.804ms -> 7.181ms` (**3.31x / +231% speedup**, exact result `0x74A45760`, exact cycles `20,000,000`).
+
 - **2026-12-15 — Turbo Multicore & Performance Campaign Stage 4 (GTE, SPU & WSOLA AVX2 Bit-Exact).**
   - `runtime/src/gte.cpp`: added `gte_tr_safe44` and `gte_mat3x3_vec3_exact_avx2` (`_mm_mullo_epi32` -> `_mm256_cvtepi32_epi64` -> `_mm256_add_epi64`, immune to `-32768 * -32768` `VPMADDWD` overflow) applied to `gte_rtps_internal`/`gte_rtpt`, `gte_mvmva` (with scalar fallback for `tv == 2` bugged `FC` and extreme `TR`), `light_transform`, and `light_color`.
   - `runtime/src/spu.c`: added bit-exact `spu_mix_voice_slice_avx2` (8 frames/iter `_mm256_mullo_epi32` + `_mm256_srai_epi32(..., 15)`) in `spu_render_voices` for `!sweep && !tap` slices.

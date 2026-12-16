@@ -114,6 +114,13 @@ void overlay_loader_clear_lazy_miss(void);
  * cache so native vs interp is re-decided against restored bytes. */
 void overlay_loader_resync_validation_after_restore(void);
 
+/* Stage 5 (ABI v32): Safe-point Tier-0 (TCC) -> Tier-1 (Clang -O3) hot-swap.
+ * Never unloads a Tier-0 DLL while overlay_loader_active_depth() != 0. */
+int      overlay_loader_active_depth(void);
+int      overlay_loader_queue_tier1_swap(const char *tier1_dll_path);
+int      overlay_loader_apply_pending_tier1_swaps(void);
+uint64_t overlay_loader_tier1_swaps_applied(void);
+
 /* Step 2.8: re-scan the cache dir for DLLs compiled after init and clear the
  * checked-regions memo so the next dispatch reconsiders the cache. Idempotent
  * (loaded DLLs stay loaded); emu thread only. */

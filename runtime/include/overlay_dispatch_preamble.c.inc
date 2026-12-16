@@ -109,19 +109,90 @@ int psx_game_text_native_ok(uint32_t addr) {
  * emits these; forward to the runtime's real impls so native overlays charge cycles on
  * the SAME timeline as the interp/BIOS (a local copy would diverge). NULL-guarded so a
  * v9 DLL stays safe on a host that predates a given callback. */
+/* ABI v32 Tier-1 inline Fastmem RAM/Scratchpad load helpers (Clang -O3 shards).
+ * Guarded away on TinyCC so Tier-0 TCC compiles stay minimal and instant. */
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+#include "psx_fastmem.h"
+static inline int psx_ov_fm_fast_ok(void) {
+    return g_cbs.fastmem_base_ptr && *g_cbs.fastmem_base_ptr &&
+           g_cbs.cyc_gate_ptr && (*g_cbs.cyc_gate_ptr == 0u) &&
+           g_cbs.cyc_batch_ptr != NULL;
+}
+#endif
+
 uint32_t psx_cyc_load_word(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask) {
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+    if (PSX_LIKELY(psx_ov_fm_fast_ok() && (addr & 3u) == 0u)) {
+        uint8_t *fm = *g_cbs.fastmem_base_ptr;
+        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+            uint32_t v;
+            s_pending_cycles += 5u;
+            memcpy(&v, fm + addr, 4u);
+            return v;
+        }
+        if (psx_fm_is_scratch_fast(addr, 4u)) {
+            uint32_t v;
+            memcpy(&v, fm + addr, 4u);
+            return v;
+        }
+    }
+#endif
     overlay_flush_cycles();
     return g_cbs.cyc_load_word ? g_cbs.cyc_load_word(cpu, addr, rt, reg_mask) : cpu->read_word(addr);
 }
 uint16_t psx_cyc_load_half(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask) {
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+    if (PSX_LIKELY(psx_ov_fm_fast_ok() && (addr & 1u) == 0u)) {
+        uint8_t *fm = *g_cbs.fastmem_base_ptr;
+        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+            uint16_t v;
+            s_pending_cycles += 5u;
+            memcpy(&v, fm + addr, 2u);
+            return v;
+        }
+        if (psx_fm_is_scratch_fast(addr, 2u)) {
+            uint16_t v;
+            memcpy(&v, fm + addr, 2u);
+            return v;
+        }
+    }
+#endif
     overlay_flush_cycles();
     return g_cbs.cyc_load_half ? g_cbs.cyc_load_half(cpu, addr, rt, reg_mask) : cpu->read_half(addr);
 }
 uint8_t psx_cyc_load_byte(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask) {
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+    if (PSX_LIKELY(psx_ov_fm_fast_ok())) {
+        uint8_t *fm = *g_cbs.fastmem_base_ptr;
+        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+            s_pending_cycles += 5u;
+            return fm[addr];
+        }
+        if (psx_fm_is_scratch_fast(addr, 1u)) {
+            return fm[addr];
+        }
+    }
+#endif
     overlay_flush_cycles();
     return g_cbs.cyc_load_byte ? g_cbs.cyc_load_byte(cpu, addr, rt, reg_mask) : cpu->read_byte(addr);
 }
 uint32_t psx_cyc_lwc2_read(CPUState *cpu, uint32_t addr) {
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+    if (PSX_LIKELY(psx_ov_fm_fast_ok() && (addr & 3u) == 0u)) {
+        uint8_t *fm = *g_cbs.fastmem_base_ptr;
+        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+            uint32_t v;
+            s_pending_cycles += 4u;
+            memcpy(&v, fm + addr, 4u);
+            return v;
+        }
+        if (psx_fm_is_scratch_fast(addr, 4u)) {
+            uint32_t v;
+            memcpy(&v, fm + addr, 4u);
+            return v;
+        }
+    }
+#endif
     overlay_flush_cycles();
     return g_cbs.cyc_lwc2_read ? g_cbs.cyc_lwc2_read(cpu, addr) : cpu->read_word(addr);
 }

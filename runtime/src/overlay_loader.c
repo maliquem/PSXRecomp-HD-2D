@@ -544,6 +544,11 @@ static uint32_t s_last_write_size = 0;
  * before the guest-visible write; block/device boundaries flush through the
  * DLL glue directly. */
 static OverlayFlushFn s_dll_flush[4096];
+#ifdef _WIN32
+static HMODULE s_dll_handles[4096];
+#else
+static void   *s_dll_handles[4096];
+#endif
 OverlayFlushFn g_overlay_flush_pending_cycles = NULL;
 
 static OverlayFlushFn overlay_flush_enter(const Candidate *c) {
@@ -2784,6 +2789,26 @@ static void init_callbacks(void) {
             };
             s_callbacks.pgxp = &pgxp_hooks_table;
         }
+        /* ABI v32: Direct Fastmem & inline lean-memory pointers for Tier-1
+         * Clang overlay shards (NULL when Fastmem is disabled). */
+        {
+            extern uint8_t *g_psx_fastmem_base;
+            extern uint8_t *g_psx_ram;
+            extern uint8_t *g_psx_scratch;
+            extern uint32_t g_psx_ram_mask;
+            extern uint8_t  g_psx_store_page[];
+            extern uint32_t g_psx_text_line_bitmap[];
+            extern uint32_t g_psx_cyc_batch;
+            extern uint32_t g_psx_cyc_gate;
+            s_callbacks.fastmem_base_ptr = &g_psx_fastmem_base;
+            s_callbacks.ram_base         = g_psx_ram;
+            s_callbacks.scratch_base     = g_psx_scratch;
+            s_callbacks.ram_mask_ptr     = &g_psx_ram_mask;
+            s_callbacks.store_page_table = g_psx_store_page;
+            s_callbacks.text_line_bitmap = g_psx_text_line_bitmap;
+            s_callbacks.cyc_batch_ptr    = &g_psx_cyc_batch;
+            s_callbacks.cyc_gate_ptr     = &g_psx_cyc_gate;
+        }
     }
 }
 
@@ -2907,6 +2932,7 @@ static int load_overlay_dll(const char *dll_path, ManFn *man, int man_n, int dll
     }
     init_fn(&s_callbacks);
     s_dll_flush[dll] = flush_fn;
+    s_dll_handles[dll] = h;
     IMAGE_EXPORT_DIRECTORY *exp =
         (IMAGE_EXPORT_DIRECTORY *)(base + exp_dd->VirtualAddress);
     DWORD *names    = (DWORD *)(base + exp->AddressOfNames);
@@ -3033,6 +3059,7 @@ static int load_overlay_dll(const char *dll_path, ManFn *man, int man_n, int dll
     }
     init_fn(&s_callbacks);
     s_dll_flush[dll] = flush_fn;
+    s_dll_handles[dll] = h;
 
     /* ELF/Mach-O do not expose a portable export-table walker. The range
      * manifest is already the loader's authority, so resolve only its exact
@@ -3517,6 +3544,148 @@ void overlay_loader_discard_prepared(OverlayPreparedImage *image) {
     overlay_library_close(image->handle);
     image->handle = NULL;
     free(image);
+}
+
+/* ---- Stage 5 (ABI v32): Safe-point Tier-0 -> Tier-1 DLL Hot-Swap -------- */
+#define TIER1_SWAP_QUEUE_CAP 64
+static char     s_tier1_swap_queue[TIER1_SWAP_QUEUE_CAP][768];
+static int      s_tier1_swap_count = 0;
+static int      s_tier1_dll_alloc  = 3584; /* high slots reserved for hot-swapped Tier-1 DLLs */
+static uint64_t s_tier1_swaps_applied = 0;
+#ifdef _WIN32
+static SRWLOCK  s_tier1_swap_lock = SRWLOCK_INIT;
+#define TIER1_LOCK()   AcquireSRWLockExclusive(&s_tier1_swap_lock)
+#define TIER1_UNLOCK() ReleaseSRWLockExclusive(&s_tier1_swap_lock)
+#else
+#include <pthread.h>
+static pthread_mutex_t s_tier1_swap_lock = PTHREAD_MUTEX_INITIALIZER;
+#define TIER1_LOCK()   pthread_mutex_lock(&s_tier1_swap_lock)
+#define TIER1_UNLOCK() pthread_mutex_unlock(&s_tier1_swap_lock)
+#endif
+
+int overlay_loader_active_depth(void) { return s_active_depth; }
+uint64_t overlay_loader_tier1_swaps_applied(void) { return s_tier1_swaps_applied; }
+
+int overlay_loader_queue_tier1_swap(const char *tier1_dll_path) {
+    if (!tier1_dll_path || !tier1_dll_path[0]) return 0;
+    TIER1_LOCK();
+    for (int i = 0; i < s_tier1_swap_count; i++) {
+        if (strcmp(s_tier1_swap_queue[i], tier1_dll_path) == 0) {
+            TIER1_UNLOCK();
+            return 1; /* already queued */
+        }
+    }
+    if (s_tier1_swap_count >= TIER1_SWAP_QUEUE_CAP) {
+        TIER1_UNLOCK();
+        return 0;
+    }
+    snprintf(s_tier1_swap_queue[s_tier1_swap_count],
+             sizeof(s_tier1_swap_queue[0]), "%s", tier1_dll_path);
+    s_tier1_swap_count++;
+    TIER1_UNLOCK();
+    return 1;
+}
+
+int overlay_loader_apply_pending_tier1_swaps(void) {
+    /* CRITICAL CPS SAFETY INVARIANT: never unload a Tier-0 DLL while any
+     * overlay function is on the active call stack. */
+    if (s_active_depth != 0) return 0;
+    int applied = 0;
+#ifdef _WIN32
+    for (;;) {
+        char path[768];
+        TIER1_LOCK();
+        if (s_tier1_swap_count <= 0) {
+            TIER1_UNLOCK();
+            break;
+        }
+        snprintf(path, sizeof(path), "%s", s_tier1_swap_queue[0]);
+        for (int k = 1; k < s_tier1_swap_count; k++)
+            memcpy(s_tier1_swap_queue[k - 1], s_tier1_swap_queue[k], sizeof(s_tier1_swap_queue[0]));
+        s_tier1_swap_count--;
+        TIER1_UNLOCK();
+
+        HMODULE h = LoadLibraryA(path);
+        if (!h) continue;
+        typedef int (*AbiFn)(void);
+        typedef void (*InitFn)(const OverlayCallbacks *);
+        AbiFn abi_fn = (AbiFn)GetProcAddress(h, "overlay_abi");
+        InitFn init_fn = (InitFn)GetProcAddress(h, "overlay_init");
+        OverlayFlushFn flush_fn = (OverlayFlushFn)GetProcAddress(h, "overlay_flush_cycles");
+        if (!abi_fn || abi_fn() != PSX_OVERLAY_ABI_TAG || !init_fn || !flush_fn) {
+            FreeLibrary(h);
+            continue;
+        }
+        if (s_tier1_dll_alloc >= (int)(sizeof(s_dll_flush) / sizeof(s_dll_flush[0]))) {
+            FreeLibrary(h);
+            continue;
+        }
+        /* Refresh live memory pointers in case Fastmem/8MB latched after init. */
+        {
+            extern uint8_t *g_psx_ram;
+            extern uint8_t *g_psx_scratch;
+            s_callbacks.ram_base     = g_psx_ram;
+            s_callbacks.scratch_base = g_psx_scratch;
+        }
+        init_fn(&s_callbacks);
+        const int new_dll = s_tier1_dll_alloc++;
+        s_dll_flush[new_dll] = flush_fn;
+        s_dll_handles[new_dll] = h;
+
+        int swapped_any = 0;
+        int touched_old_dlls[64];
+        int touched_n = 0;
+        for (int ci = 0; ci < s_cand_n; ci++) {
+            Candidate *c = &s_cand[ci];
+            if (c->tier >= 2) continue; /* already Tier-1 */
+            char sym[32];
+            snprintf(sym, sizeof(sym), "func_%08X", c->seg | c->addr);
+            OverlayFn new_fn = (OverlayFn)GetProcAddress(h, sym);
+            if (!new_fn) {
+                snprintf(sym, sizeof(sym), "func_%08X", c->addr);
+                new_fn = (OverlayFn)GetProcAddress(h, sym);
+            }
+            if (!new_fn) continue;
+            const int old_dll = c->dll;
+            c->fn   = new_fn;
+            c->dll  = new_dll;
+            c->tier = 2;
+            swapped_any = 1;
+            if (old_dll >= 0 && old_dll != new_dll) {
+                int seen = 0;
+                for (int t = 0; t < touched_n; t++)
+                    if (touched_old_dlls[t] == old_dll) { seen = 1; break; }
+                if (!seen && touched_n < 64) touched_old_dlls[touched_n++] = old_dll;
+            }
+        }
+
+        if (!swapped_any) {
+            s_dll_flush[new_dll] = NULL;
+            s_dll_handles[new_dll] = NULL;
+            FreeLibrary(h);
+            continue;
+        }
+
+        /* Safely FreeLibrary any replaced Tier-0 DLL handle with 0 remaining refs. */
+        for (int t = 0; t < touched_n; t++) {
+            const int old_dll = touched_old_dlls[t];
+            if (!s_dll_handles[old_dll]) continue;
+            int refs = 0;
+            for (int ci = 0; ci < s_cand_n; ci++) {
+                if (s_cand[ci].dll == old_dll) { refs = 1; break; }
+            }
+            if (!refs) {
+                FreeLibrary(s_dll_handles[old_dll]);
+                s_dll_handles[old_dll] = NULL;
+                s_dll_flush[old_dll] = NULL;
+            }
+        }
+        s_range_candidate_generation++;
+        s_tier1_swaps_applied++;
+        applied++;
+    }
+#endif
+    return applied;
 }
 
 static int lazy_man_contains(const ManFn *m, uint32_t seg, uint32_t phys) {

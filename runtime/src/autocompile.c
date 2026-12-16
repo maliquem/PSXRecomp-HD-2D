@@ -437,6 +437,12 @@ static void child_line_locked(void);
 #ifdef _WIN32
 static void child_line_locked(void) {
     if (shard_result_line_locked(s_child_line)) return;
+    static const char upgraded_marker[] = "PSX_SHARD_UPGRADED ";
+    if (strncmp(s_child_line, upgraded_marker, sizeof(upgraded_marker) - 1) == 0) {
+        const char *up_path = s_child_line + sizeof(upgraded_marker) - 1;
+        if (up_path[0]) overlay_loader_queue_tier1_swap(up_path);
+        return;
+    }
     static const char marker[] = "PSX_SHARD_PUBLISHED ";
     if (strncmp(s_child_line, marker, sizeof(marker) - 1) != 0) return;
     const char *path = s_child_line + sizeof(marker) - 1;
@@ -1694,6 +1700,8 @@ void autocompile_poll_main(void) {
      * shared maintenance path; keep that unconfigured path a strict no-op. */
     if (!s_out_lock_init) return;
     ac_game_thread_tick();
+    /* Safe-point Tier-0 -> Tier-1 hot-swap at frame boundary (active_depth == 0). */
+    overlay_loader_apply_pending_tier1_swaps();
     PublishItem *published = publish_ready_pop();
     if (published) {
         if (overlay_loader_commit_published(published->image) <= 0)
