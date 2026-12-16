@@ -1,0 +1,22 @@
+[project]
+name = "PSXRecomp-HD-2D"
+target_os = "windows-x86_64"
+baseline_tag = "commit-1b7db5c"
+
+[telemetry]
+# Consome janelas de PSX_BENCH_WINDOW e taxas TCP core_rates do runtime
+mode = "stdout_and_process"
+metrics = [
+    "turbo_speed_multiplier",
+    "emulation_thread_cpu_pct",
+    "render_thread_cpu_pct",
+    "spu_thread_cpu_pct",
+    "instructions_per_cycle",
+    "op_cache_miss_pct",
+    "x86_static_insns",
+    "x86_stack_operands"
+]
+
+[gates]
+require_zero_golden_drift_1x = true
+min_turbo_gain_total_pct = 110.0

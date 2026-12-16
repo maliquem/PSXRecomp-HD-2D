@@ -213,6 +213,11 @@ on a fixed region -> next.
 
 ## 5. Status / Log (update every session)
 
+- **2026-12-15 — Turbo Multicore & Performance Campaign Phase 0 (Baseline).**
+  Configured `perfhelper.toml` at repo root and built baseline Release (`clang 22.1.8`, `-march=x86-64-v3`, `runtime/build-base` + `recompiler/build`).
+  - Gates: `gte_reference_vectors_test` PASS, `spu_fidelity_test` PASS, `spu_gaussian_test` PASS (+5 SPU/interp tests PASS); TinyCC (`tcc.exe`) overlay preamble build PASS; `interpreter_perf_guards` (`runtime/tests/test_interpreter_perf_guards.py`) pre-existing baseline FAIL (`unloaded manifest pages are not generation-watched`, already `DISABLED TRUE` in `recompiler/CMakeLists.txt:1489`).
+  - Baseline Turbo benchmark (`OpenBIOS`, `--headless --no-launcher`, `PSX_BENCH_WINDOW=30:330`, 300 frames uncapped, 3-run median): `wall_ms=1298.602`, `guest_work_ms=1273.019`, `231.0 fps` (`3.85x`).
+
 - **2026-10-07 — DuckStation texture authoring fidelity (beads-qi66).**
   The early Tomba capture report exposed per-draw crops and automatic page
   fallback in the opt-in HD texture enhancement. An independent synthetic
