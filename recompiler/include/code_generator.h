@@ -451,7 +451,7 @@ private:
     // [recompiler] gpr_locals (gpr_locals.h): the include line generated files
     // carry when the mode is on (empty otherwise), and the pass's tallies.
     std::string gpr_locals_include() const {
-        if (!config_.gpr_locals || config_.overlay_mode) return "";
+        if (!config_.gpr_locals) return "";
         return std::string(config_.lean_no_locals ? "#define PSX_LEAN_NO_LOCALS 1\n" : "") +
                "#include \"psx_gpr_locals.h\"  /* [recompiler] gpr_locals */\n";
     }

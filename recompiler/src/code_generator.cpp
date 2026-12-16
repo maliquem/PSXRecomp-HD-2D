@@ -3655,7 +3655,7 @@ GeneratedFunction CodeGenerator::generate_function(
     body_ss << "}\n";
 
     result.body = body_ss.str();
-    if (config_.gpr_locals && !config_.overlay_mode)
+    if (config_.gpr_locals)
         result.body = gpr_localize_body(result.body, config_.gpr_locals_flush_max,
                                         func.start_addr, gpr_locals_stats_, config_.lean);
 

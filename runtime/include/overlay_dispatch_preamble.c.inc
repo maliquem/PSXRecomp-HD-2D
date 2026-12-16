@@ -915,5 +915,164 @@ static inline __attribute__((always_inline)) void ovl_check_interrupts_at_inline
 #define psx_icache_fetch(c, a)              ovl_icache_fetch_inline((c), (a))
 #define psx_slice_block(c, a, n, se)        ovl_slice_block_inline((c), (a), (n), (se))
 #define psx_check_interrupts_at(c, pc)      ovl_check_interrupts_at_inline((c), (pc))
+
+#if defined(PSX_GPR_LOCALS) && PSX_GPR_LOCALS && !defined(PSX_GPR_LOCALS_OFF) && \
+    !defined(PSX_COSIM) && defined(PSX_ENABLE_BLOCK_CYCLES) && \
+    (defined(__clang__) || defined(__GNUC__))
+/* ABI v33 Tier-1 [recompiler] gpr_locals + lean macros for overlay shards.
+ * Mirrors psx_gpr_locals.h using the cached ABI v33 host pointers and
+ * PSX_COLD_HELPER (preserve_most) slow paths; Tier-0 TCC leaves them off. */
+static inline __attribute__((always_inline)) int ovl_cyc_charge_quiet(uint32_t cycles) {
+    const uint32_t prior = *g_ovl_cyc_batch_p, sum = prior + cycles;
+    if (PSX_LIKELY((*g_ovl_cyc_gate_p == 0u) & (sum >= prior))) {
+        *g_ovl_cyc_batch_p = sum;
+        return 1;
+    }
+    return 0;
+}
+#undef PSX_R
+#undef PSX_B2_DECL
+#undef PSX_B2_ST
+#undef PSX_B2_SX
+#undef PSX_B2_LD
+#undef PSX_B2_ICACHE
+#undef PSX_B2_CHARGE
+#undef PSX_B2_EDGE
+#undef PSX_B2_EDGE_FWD
+#undef PSX_B2_SLICE
+#undef PSX_B2_LOADW
+#undef PSX_B2_LOADH
+#undef PSX_B2_LOADB
+#undef PSX_B2_LWC2
+#undef PSX_B2_STOREW
+#undef PSX_B2_STOREH
+#undef PSX_B2_STOREB
+#ifdef PSX_LEAN_NO_LOCALS
+#define PSX_R(n)        cpu->gpr[n]
+#define PSX_B2_DECL(n)
+#define PSX_B2_ST(n)
+#define PSX_B2_SX(n)
+#define PSX_B2_LD(n)
+#else
+#define PSX_R(n)        _psx_r##n
+#define PSX_B2_DECL(n)  uint32_t _psx_r##n = cpu->gpr[n];
+#define PSX_B2_ST(n)    cpu->gpr[n] = _psx_r##n;
+#define PSX_B2_SX(n)    (cpu->gpr[n] = _psx_r##n),
+#define PSX_B2_LD(n)    _psx_r##n = cpu->gpr[n];
+#endif
+#define PSX_B2_ICACHE(addr, OUT) do { \
+    const uint32_t _b2a = (addr); \
+    if (PSX_UNLIKELY(!*g_ovl_icache_turbo_skip_p && g_ovl_icache_tv_p[(_b2a & 0xFFCu) >> 2] != _b2a)) { \
+        OUT ovl_icache_miss_cold(cpu, _b2a); \
+    } \
+} while (0)
+#define PSX_B2_CHARGE(n, OUT) do { \
+    const uint32_t _b2c = (n); \
+    if (PSX_UNLIKELY(!ovl_cyc_charge_quiet(_b2c))) { OUT ovl_cyc_charge_cold(_b2c); } \
+} while (0)
+#define PSX_B2_EDGE(pc, OUT, IN) do { \
+    const uint32_t _b2p = (pc); \
+    if (PSX_UNLIKELY(!ovl_edge_quiet(cpu, _b2p))) { OUT ovl_edge_cold(cpu, _b2p); IN } \
+} while (0)
+#define PSX_B2_EDGE_FWD(pc, OUT, IN) PSX_B2_EDGE(pc, OUT, IN)
+#define PSX_B2_SLICE(addr, n, se, OUT, IN) do { \
+    if (PSX_UNLIKELY(*g_ovl_precise_slice_p != 0)) { \
+        OUT if (ovl_slice_block_cold(cpu, (addr), (n), (se))) return; IN \
+    } \
+} while (0)
+#define PSX_B2_OVL_LOAD_(T, fn, packed, addr, rt, mask, OUT) ({ \
+    const uint32_t _b2a = (addr); T _b2v; uint32_t _b2l = 0u; \
+    if (PSX_UNLIKELY(!fn((packed), _b2a, &_b2v, &_b2l) || (_b2l && !ovl_cyc_charge_quiet(_b2l)))) { \
+        OUT _b2v = fn##_cold((packed), cpu, _b2a); (void)(rt); (void)(mask); \
+    } \
+    _b2v; })
+#define PSX_B2_LOADW(pk, a, rt, m, OUT) PSX_B2_OVL_LOAD_(uint32_t, ovl_ln_load_word, pk, a, rt, m, OUT)
+#define PSX_B2_LOADH(pk, a, rt, m, OUT) PSX_B2_OVL_LOAD_(uint16_t, ovl_ln_load_half, pk, a, rt, m, OUT)
+#define PSX_B2_LOADB(pk, a, rt, m, OUT) PSX_B2_OVL_LOAD_(uint8_t,  ovl_ln_load_byte, pk, a, rt, m, OUT)
+#define PSX_B2_LWC2(pk, a, OUT)         PSX_B2_OVL_LOAD_(uint32_t, ovl_ln_lwc2,      pk, a, 0u, 0u, OUT)
+#define PSX_B2_OVL_STORE_(T, kind, size, track, addr, val, OUT) do { \
+    const uint32_t _b2a = (addr); const T _b2v = (val); \
+    uint8_t *_b2p = (cpu->write_##kind == g_ovl_psx_write_##kind##_fn) \
+                        ? ovl_store_ptr(cpu, _b2a, (size)) : NULL; \
+    if (PSX_LIKELY(_b2p != NULL)) { \
+        (*g_ovl_guest_store_count_p)++; \
+        track \
+        memcpy(_b2p, &_b2v, (size)); \
+    } else { \
+        OUT ovl_store_##kind##_cold(cpu, _b2a, _b2v); \
+    } \
+} while (0)
+#define PSX_B2_STOREW(a, v, OUT) PSX_B2_OVL_STORE_(uint32_t, word, 4u, PSX_OVL_TRACK_W(_b2a, _b2v), a, v, OUT)
+#define PSX_B2_STOREH(a, v, OUT) PSX_B2_OVL_STORE_(uint16_t, half, 2u, PSX_OVL_TRACK_HB, a, v, OUT)
+#define PSX_B2_STOREB(a, v, OUT) PSX_B2_OVL_STORE_(uint8_t,  byte, 1u, PSX_OVL_TRACK_HB, a, v, OUT)
+
+#if !defined(PSX_LEAN_OFF)
+#undef PSX_LN_DECL
+#undef PSX_LN_PUB
+#undef PSX_LN_PUBX
+#undef PSX_LN_ICACHE
+#undef PSX_LN_CHARGE
+#undef PSX_LN_EDGE
+#undef PSX_LN_EDGE_FWD
+#undef PSX_LN_SLICE
+#undef PSX_LN_LOADW
+#undef PSX_LN_LOADH
+#undef PSX_LN_LOADB
+#undef PSX_LN_LWC2
+#undef PSX_LN_STOREW
+#undef PSX_LN_STOREH
+#undef PSX_LN_STOREB
+#define PSX_LN_DECL     uint32_t _psx_lc = 0u;
+#define PSX_LN_PUB()    do { if (_psx_lc) { ovl_ln_publish(_psx_lc); _psx_lc = 0u; } } while (0)
+#define PSX_LN_PUBX     (_psx_lc ? (ovl_ln_publish(_psx_lc), _psx_lc = 0u) : 0u),
+#define PSX_LN_ICACHE(addr, OUT) do { \
+    const uint32_t _b2a = (addr); \
+    if (PSX_UNLIKELY(!*g_ovl_icache_turbo_skip_p && g_ovl_icache_tv_p[(_b2a & 0xFFCu) >> 2] != _b2a)) { \
+        PSX_LN_PUB(); OUT ovl_icache_miss_cold(cpu, _b2a); \
+    } \
+} while (0)
+#define PSX_LN_CHARGE(n, OUT) do { \
+    const uint32_t _b2c = (n); \
+    if (PSX_LIKELY(*g_ovl_cyc_gate_p == 0u)) _psx_lc += _b2c; \
+    else { PSX_LN_PUB(); OUT ovl_cyc_charge_cold(_b2c); } \
+} while (0)
+#define PSX_LN_EDGE(pc, OUT, IN) do { \
+    const uint32_t _b2p = (pc); \
+    PSX_LN_PUB(); \
+    if (PSX_UNLIKELY(!ovl_edge_quiet(cpu, _b2p))) { OUT ovl_edge_cold(cpu, _b2p); IN } \
+} while (0)
+#define PSX_LN_EDGE_FWD(pc, OUT, IN) PSX_LN_EDGE(pc, OUT, IN)
+#define PSX_LN_SLICE(addr, n, se, OUT, IN) do { \
+    if (PSX_UNLIKELY(*g_ovl_precise_slice_p != 0)) { \
+        PSX_LN_PUB(); OUT if (ovl_slice_block_cold(cpu, (addr), (n), (se))) return; IN \
+    } \
+} while (0)
+#define PSX_LN_OVL_LOAD_(T, fn, packed, addr, rt, mask, OUT) ({ \
+    const uint32_t _b2a = (addr); T _b2v; \
+    if (PSX_UNLIKELY(!fn((packed), _b2a, &_b2v, &_psx_lc))) { \
+        PSX_LN_PUB(); OUT _b2v = fn##_cold((packed), cpu, _b2a); (void)(rt); (void)(mask); \
+    } \
+    _b2v; })
+#define PSX_LN_LOADW(pk, a, rt, m, OUT) PSX_LN_OVL_LOAD_(uint32_t, ovl_ln_load_word, pk, a, rt, m, OUT)
+#define PSX_LN_LOADH(pk, a, rt, m, OUT) PSX_LN_OVL_LOAD_(uint16_t, ovl_ln_load_half, pk, a, rt, m, OUT)
+#define PSX_LN_LOADB(pk, a, rt, m, OUT) PSX_LN_OVL_LOAD_(uint8_t,  ovl_ln_load_byte, pk, a, rt, m, OUT)
+#define PSX_LN_LWC2(pk, a, OUT)         PSX_LN_OVL_LOAD_(uint32_t, ovl_ln_lwc2,      pk, a, 0u, 0u, OUT)
+#define PSX_LN_OVL_STORE_(T, kind, size, track, addr, val, OUT) do { \
+    const uint32_t _b2a = (addr); const T _b2v = (val); \
+    uint8_t *_b2p = (cpu->write_##kind == g_ovl_psx_write_##kind##_fn) \
+                        ? ovl_store_ptr(cpu, _b2a, (size)) : NULL; \
+    if (PSX_LIKELY(_b2p != NULL)) { \
+        (*g_ovl_guest_store_count_p)++; \
+        track \
+        memcpy(_b2p, &_b2v, (size)); \
+    } else { \
+        PSX_LN_PUB(); OUT ovl_store_##kind##_cold(cpu, _b2a, _b2v); \
+    } \
+} while (0)
+#define PSX_LN_STOREW(a, v, OUT) PSX_LN_OVL_STORE_(uint32_t, word, 4u, PSX_OVL_TRACK_W(_b2a, _b2v), a, v, OUT)
+#define PSX_LN_STOREH(a, v, OUT) PSX_LN_OVL_STORE_(uint16_t, half, 2u, PSX_OVL_TRACK_HB, a, v, OUT)
+#define PSX_LN_STOREB(a, v, OUT) PSX_LN_OVL_STORE_(uint8_t,  byte, 1u, PSX_OVL_TRACK_HB, a, v, OUT)
+#endif /* !PSX_LEAN_OFF */
+#endif /* PSX_GPR_LOCALS */
 #endif /* PSX_OVERLAY_TIER >= 1 */
 /* ----------------------------------------------------------------------- */

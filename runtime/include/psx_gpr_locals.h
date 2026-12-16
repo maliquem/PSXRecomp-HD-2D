@@ -25,7 +25,7 @@
 #include "psx_cyc.h"
 #include "psx_memory.h"
 
-#if !defined(PSX_GPR_LOCALS) && !defined(PSX_GPR_LOCALS_OFF)
+#if !defined(PSX_GPR_LOCALS) && !defined(PSX_GPR_LOCALS_OFF) && !defined(PSX_OVERLAY_DLL_BUILD)
 #define PSX_GPR_LOCALS 1
 #endif
 /* -DPSX_LEAN_NO_LOCALS: the B2 / lean forms with the registers in cpu->gpr

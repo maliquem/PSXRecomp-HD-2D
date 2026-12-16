@@ -2438,9 +2438,9 @@ def patch_generated_c(src: str, load_addr: int, size: int) -> str:
         phys = addr & 0x1FFFFFFF
         return ov_lo <= phys < ov_hi
 
-    # 1. Insert preamble AFTER the last #include line (so CPUState is complete)
+    # 1. Insert preamble AFTER the last #include line (so CPUState & psx_gpr_locals.h are loaded)
     last_inc = -1
-    for m in re.finditer(r'^#include\s+[<"].*[>"]\s*$', src, re.MULTILINE):
+    for m in re.finditer(r'^#include\s+[<"].*[>"](?:\s*/\*[^\n]*\*/)?\s*$', src, re.MULTILINE):
         last_inc = m.end()
     if last_inc == -1:
         src = DISPATCH_PREAMBLE + src
@@ -5002,7 +5002,7 @@ def _compile_dll_tcc(c_path: str, out_dll: str, include_dirs, flavor: int,
 def _compile_dll_clang_tier1(c_path: str, out_dll: str, include_dirs: list[str],
                              flavor: int = 0, clang: str = 'clang',
                              low_priority: bool = True) -> bool:
-    """Tier-1 optimizing overlay compile (Clang -O3 -march=x86-64-v3 + ABI v32).
+    """Tier-1 optimizing overlay compile (Clang -O3 -march=x86-64-v3 + ABI v33).
     Writes atomically to <out_dll>.tmp.dll -> os.replace -> out_dll and emits
     PSX_SHARD_UPGRADED <out_dll> so autocompile.c hot-swaps at frame safe-point."""
     c_path = native_path(c_path)
@@ -5018,6 +5018,7 @@ def _compile_dll_clang_tier1(c_path: str, out_dll: str, include_dirs: list[str],
         '-DPSX_NO_DEBUG_TOOLS',
         '-DPSX_ENABLE_BLOCK_CYCLES=1',
         '-DPSX_OVERLAY_TIER=1',
+        '-DPSX_GPR_LOCALS=1',
         f'-DPSX_OVERLAY_FLAVOR={int(flavor)}',
         *(['-DPSX_PGXP=1'] if int(flavor) & 2 else []),
         c_path,

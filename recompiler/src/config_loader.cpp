@@ -259,6 +259,11 @@ uint32_t overlay_codegen_config_hash(const GameConfig& c) {
     // through overlay_perf_modes (main_psx.cpp), so they enter the hash only then.
     if (c.overlay_perf_modes && c.ram_fast_path) h.tag("ram_fast_path");
     if (c.overlay_perf_modes && c.cpu_timing_block) h.tag("cpu_timing_block_pipe");
+    if (c.overlay_perf_modes && c.gpr_locals) {
+        h.tag("gpr_locals");
+        h.u32(static_cast<uint32_t>(c.gpr_locals_flush_max));
+    }
+    if (c.overlay_perf_modes && c.lean) h.tag("lean");
     if (c.overlay_perf_modes) h.tag("overlay_perf_modes");
     return h.value;
 }

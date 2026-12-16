@@ -49,7 +49,16 @@ Kind classify(const std::string& n) {
         "cosim_instr", "cosim_block", "psx_cyc_bb_defer_flush", "psx_cyc_bb_defer_begin",
         "psx_store_cycle_barrier", "psx_mult_latency_s", "psx_mult_latency_u",
         "gte_read_data", "gte_read_ctrl", "gte_write_data", "gte_write_ctrl",
-        "psx_ws_cull_sltiu", "psx_ws_cull_sltiu_y", "psx_game_text_native_ok",
+        "psx_ws_x_margin", "psx_ws_cull_sltiu", "psx_ws_cull_sltiu_y",
+        "psx_ws_cull_sltu_band", "psx_ws_cull_slti", "psx_ws_cull_slti_lower",
+        "psx_ws_cull_bltz", "psx_ws_cull_bgez", "psx_ws_cull_lui_hi",
+        "psx_ws_cull_bltz_hi", "psx_ws_cull_vxrange", "psx_ws_cull_sxy_and",
+        "psx_ws_cull_keep_result", "psx_ws_cull_scale", "psx_ws_clip_edge_x",
+        "psx_ws_backdrop_x", "psx_ws_backdrop_value", "psx_ws_player_x_bound",
+        "psx_ws_screen_x_bound", "psx_ws_depth_bound", "psx_ws_plane_nx",
+        "psx_ws_xclip_bound", "psx_ws_angle_widen", "psx_ws_masked_reject",
+        "psx_ws_nclip_branch", "psx_ws_aspect_cone_result",
+        "gte_nclip_exact_sign", "psx_game_text_native_ok",
     };
     static const char* const out_only[] = {
         "psx_muldiv_stall", "psx_muldiv_set", "psx_gte_stall", "psx_gte_read",
@@ -59,6 +68,8 @@ Kind classify(const std::string& n) {
     static const char* const call_stmt[] = {
         "psx_mod_instruction", "gte_execute", "psx_syscall", "psx_break",
         "psx_unknown_dispatch", "psx_unaligned_access",
+        "call_by_address", "psx_dispatch_call", "psx_native_bad_entry",
+        "psx_rfe_mark_escape", "psx_restore_state_escape",
     };
     static const char* const call_if_return[] = {
         "psx_mod_function_entry", "psx_vsync_query_hle_enter", "psx_datashard_enter",

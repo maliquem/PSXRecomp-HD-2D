@@ -2584,9 +2584,9 @@ def patch_generated_c(src: str, load_addr: int, size: int) -> str:
         phys = addr & 0x1FFFFFFF
         return ov_lo <= phys < ov_hi
 
-    # 1. Insert preamble AFTER the last #include line (so CPUState is complete)
+    # 1. Insert preamble AFTER the last #include line (so CPUState & psx_gpr_locals.h are loaded)
     last_inc = -1
-    for m in re.finditer(r'^#include\s+[<"].*[>"]\s*$', src, re.MULTILINE):
+    for m in re.finditer(r'^#include\s+[<"].*[>"](?:\s*/\*[^\n]*\*/)?\s*$', src, re.MULTILINE):
         last_inc = m.end()
     if last_inc == -1:
         src = DISPATCH_PREAMBLE + src
@@ -5183,6 +5183,69 @@ def _compile_dll_tcc(c_path: str, out_dll: str, include_dirs, flavor: int,
     return True
 
 
+def _compile_dll_clang_tier1(c_path: str, out_dll: str, include_dirs: list[str],
+                             flavor: int = 0, clang: str = 'clang',
+                             low_priority: bool = True) -> bool:
+    """Tier-1 optimizing overlay compile (Clang -O3 -march=x86-64-v3 + ABI v33).
+    Writes atomically to <out_dll>.tmp.dll -> os.replace -> out_dll and emits
+    PSX_SHARD_UPGRADED <out_dll> so autocompile.c hot-swaps at frame safe-point."""
+    c_path = native_path(c_path)
+    out_dll = native_path(out_dll)
+    tmp_dll = out_dll + '.tmp.dll'
+    env, _ = _toolchain_env(clang)
+    includes = [f'-I{native_path(d)}' for d in include_dirs]
+    pic_flag = [] if is_windows() else ['-fPIC']
+    cmd = [
+        clang, '-shared', *pic_flag, *target_arch_flags('gcc'),
+        '-O3', '-march=x86-64-v3', '-fno-math-errno', '-fomit-frame-pointer',
+        '-DPSX_OVERLAY_DLL_BUILD',
+        '-DPSX_NO_DEBUG_TOOLS',
+        '-DPSX_ENABLE_BLOCK_CYCLES=1',
+        '-DPSX_OVERLAY_TIER=1',
+        '-DPSX_GPR_LOCALS=1',
+        f'-DPSX_OVERLAY_FLAVOR={int(flavor)}',
+        *(['-DPSX_PGXP=1'] if int(flavor) & 2 else []),
+        c_path,
+        '-o', tmp_dll,
+        *includes,
+        '-lm',
+    ]
+    creationflags = 0
+    if low_priority and is_windows():
+        creationflags = getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0x00004000)
+    print(f'  compile (clang tier-1): {" ".join(cmd)}')
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env,
+                       creationflags=creationflags)
+    if r.returncode != 0:
+        try:
+            if os.path.exists(tmp_dll):
+                os.remove(tmp_dll)
+        except OSError:
+            pass
+        print(f'  CLANG TIER-1 COMPILE ERROR (exit {r.returncode}):\n{r.stderr or r.stdout}')
+        return False
+    os.replace(tmp_dll, out_dll)
+    print(f'PSX_SHARD_UPGRADED {out_dll}', flush=True)
+    return True
+
+
+def compile_tiered_shard(c_path: str, out_dll: str, include_dirs: list[str],
+                         flavor: int = 0, tcc: str = 'tcc',
+                         clang: str = 'clang') -> tuple[bool, bool]:
+    """Two-tier overlay compilation:
+      1. Tier-0 (TCC): instant <40ms publish to <stem>.t0.dll (zero hitch).
+      2. Tier-1 (Clang -O3 -march=x86-64-v3): atomic upgrade to <out_dll>
+         emitting PSX_SHARD_UPGRADED for safe-point hot-swap."""
+    stem, ext = os.path.splitext(out_dll)
+    t0_dll = f'{stem}.t0{ext}'
+    t0_ok = _compile_dll_tcc(c_path, t0_dll, include_dirs, flavor, tcc)
+    if t0_ok:
+        print(f'PSX_SHARD_PUBLISHED {native_path(t0_dll)}', flush=True)
+    t1_ok = _compile_dll_clang_tier1(c_path, out_dll, include_dirs, flavor, clang,
+                                     low_priority=True)
+    return t0_ok, t1_ok
+
+
 def _compile_dll_direct(c_path: str, out_dll: str, include_dirs: list[str],
                         gcc: str = 'gcc', flavor: int = 0,
                         compiler: str = 'gcc', tcc: str = 'tcc') -> bool:
@@ -5194,6 +5257,9 @@ def _compile_dll_direct(c_path: str, out_dll: str, include_dirs: list[str],
     out_dll = native_path(out_dll)
     if compiler == 'tcc':
         return _compile_dll_tcc(c_path, out_dll, include_dirs, flavor, tcc)
+    if compiler == 'clang':
+        return _compile_dll_clang_tier1(c_path, out_dll, include_dirs, flavor,
+                                        clang=gcc if 'clang' in os.path.basename(gcc).lower() else 'clang')
     env, tc_dir = _toolchain_env(gcc)
     includes = [f'-I{native_path(d)}' for d in include_dirs]
     # On Windows, DLLs use PE relocations — -fPIC triggers GCC CRT init
@@ -6668,12 +6734,19 @@ def main():
                     help='cache root dir (default: build-dev/cache)')
     ap.add_argument('--gcc',             default='gcc',
                     help='GCC binary (default: gcc)')
-    ap.add_argument('--compiler',        choices=['gcc', 'tcc'], default='gcc',
+    ap.add_argument('--compiler',        choices=['gcc', 'tcc', 'clang'], default='gcc',
                     help='overlay shard compiler: gcc (default; dev/production, '
-                         'best-optimized) or tcc (bundled, toolchain-free user '
-                         'fallback). tcc shards land in the tcc/ cache namespace.')
+                         'best-optimized), clang (Tier-1 -O3 -march=x86-64-v3 '
+                         'with ABI v33 inline fastmem/gpr_locals), or tcc (Tier-0 '
+                         'instant bundled fallback).')
     ap.add_argument('--tcc',             default='tcc',
-                    help='TinyCC binary (used when --compiler tcc)')
+                    help='TinyCC binary (used when --compiler tcc or --tier 0/tiered)')
+    ap.add_argument('--clang',           default='clang',
+                    help='Clang binary (used when --compiler clang or --tier 1/tiered)')
+    ap.add_argument('--tier',            choices=['0', '1', 'tiered'], default=None,
+                    help='tiered compilation mode: 0 = instant TCC Tier-0 (.t0.dll), '
+                         '1 = Clang -O3 -march=x86-64-v3 Tier-1 (.dll), '
+                         'tiered = Tier-0 publish followed by low-priority Tier-1 upgrade')
     ap.add_argument('--force',           action='store_true',
                     help='recompile even if output already exists')
     ap.add_argument('--only-region', action='append', default=[],
@@ -6725,6 +6798,12 @@ def main():
                          'PSX_OVERLAY_ARCH_ABI, which wins. Default: this '
                          "interpreter's architecture.")
     args = ap.parse_args()
+    if args.tier == '0':
+        args.compiler = 'tcc'
+    elif args.tier in ('1', 'tiered'):
+        args.compiler = 'clang'
+        args.gcc = args.clang
+        args.jobs = min(args.jobs, max(1, (os.cpu_count() or 4) // 2))
     target_os = args.target_os
     if target_os == 'auto':
         if 'mingw' in args.gcc.lower() or 'w64' in args.gcc.lower() or args.gcc.lower().endswith('.exe'):
@@ -6848,7 +6927,8 @@ def main():
         cg = codegen_ver(args.runtime_include)
         ch = codegen_hash(args.runtime_include)
         gh = overlay_config_hash(args.recompiler, args.game_toml)
-        cache_dir = os.path.join(args.out_dir, game_id, args.compiler, cache_arch_abi(),
+        cache_tier_dir = 'gcc' if args.compiler == 'clang' else args.compiler
+        cache_dir = os.path.join(args.out_dir, game_id, cache_tier_dir, cache_arch_abi(),
                                  cache_tag(args.runtime_include, args.recompiler,
                                            args.game_toml, args.flavor))
         os.makedirs(cache_dir, exist_ok=True)

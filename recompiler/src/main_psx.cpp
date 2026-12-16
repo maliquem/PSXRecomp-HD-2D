@@ -425,6 +425,9 @@ static int psxrecomp_game_main(int argc, char** argv) {
         if (overlay_mode && wscfg.overlay_perf_modes) {
             ram_fast_path = wscfg.ram_fast_path;
             cpu_timing_block = wscfg.cpu_timing_block;
+            gpr_locals = wscfg.gpr_locals;
+            gpr_locals_flush_max = wscfg.gpr_locals_flush_max;
+            lean = wscfg.lean;
         }
         ws_tag_funcs.insert(wscfg.ws_sprite_tag_funcs.begin(), wscfg.ws_sprite_tag_funcs.end());
         mod_entry_funcs.insert(wscfg.mod_function_entry_funcs.begin(),
