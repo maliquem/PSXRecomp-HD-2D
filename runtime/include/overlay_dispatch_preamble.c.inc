@@ -570,15 +570,6 @@ void psx_pgxp_cop2(struct CPUState *cpu, uint32_t instr, uint32_t value, uint32_
 #if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
 /* ABI v33 Tier-1 inline PGXP gate + pgxp_fast fast-path with preserve_most
  * cold fallbacks so suppressed/unmarked instructions keep volatile GPRs live. */
-static PSX_COLD_HELPER void psx_pgxp_load_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
-    if (g_cbs.pgxp && g_cbs.pgxp->load) g_cbs.pgxp->load(cpu, instr, addr, value);
-}
-static PSX_COLD_HELPER void psx_pgxp_store_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
-    if (g_cbs.pgxp && g_cbs.pgxp->store) g_cbs.pgxp->store(cpu, instr, addr, value);
-}
-static PSX_COLD_HELPER void psx_pgxp_alu_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2) {
-    if (g_cbs.pgxp && g_cbs.pgxp->alu) g_cbs.pgxp->alu(cpu, instr, result, s1, s2);
-}
 static PSX_COLD_HELPER void psx_pgxp_muldiv_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t hi, uint32_t lo, uint32_t s1, uint32_t s2) {
     if (g_cbs.pgxp && g_cbs.pgxp->muldiv) g_cbs.pgxp->muldiv(cpu, instr, hi, lo, s1, s2);
 }
@@ -668,6 +659,28 @@ static inline int psx_ovl_pgxp_fast_alu(const PGXPFast *pf, uint32_t instr, uint
     }
     return 0;
 }
+/* TU-local preserve_most fast-path helpers: zero cross-DLL calls for unmarked
+ * slots and zero volatile GPR clobbers, while keeping each call site to 2-3
+ * instructions so large shards stay inside L1i and compile fast. */
+static PSX_PRESERVE_MOST __attribute__((noinline)) void psx_pgxp_load_ovl_cold(
+        struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
+    if (psx_ovl_pgxp_fast_load(g_ovl_pgxp_fast_p, instr, addr, value)) return;
+    if (g_cbs.pgxp && g_cbs.pgxp->load) g_cbs.pgxp->load(cpu, instr, addr, value);
+}
+static PSX_PRESERVE_MOST __attribute__((noinline)) void psx_pgxp_store_ovl_cold(
+        struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
+    if (psx_ovl_pgxp_fast_store(g_ovl_pgxp_fast_p, instr, addr)) return;
+    if (g_cbs.pgxp && g_cbs.pgxp->store) g_cbs.pgxp->store(cpu, instr, addr, value);
+}
+static PSX_PRESERVE_MOST __attribute__((noinline)) void psx_pgxp_alu_ovl_cold(
+        struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2) {
+    if (psx_ovl_pgxp_fast_alu(g_ovl_pgxp_fast_p, instr, result)) return;
+    if (g_cbs.pgxp && g_cbs.pgxp->alu) g_cbs.pgxp->alu(cpu, instr, result, s1, s2);
+}
+static PSX_COLD_HELPER void psx_pgxp_alu_raw_ovl_cold(
+        struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2) {
+    if (g_cbs.pgxp && g_cbs.pgxp->alu) g_cbs.pgxp->alu(cpu, instr, result, s1, s2);
+}
 #undef PGXP_LOAD
 #undef PGXP_STORE
 #undef PGXP_ALU
@@ -675,35 +688,19 @@ static inline int psx_ovl_pgxp_fast_alu(const PGXPFast *pf, uint32_t instr, uint
 #undef PGXP_MULDIV
 #undef PGXP_COP2
 #define PGXP_LOAD(instr, addr, val) \
-    do { const PGXPFast *_pf = g_ovl_pgxp_fast_p; \
-         if (_pf->active) { \
-             const uint32_t _pi = (instr); \
-             if (PGXP_MEM_ON_MASK(*g_ovl_pgxp_mem_skip_p, _pi)) { \
-                 const uint32_t _pa = (addr), _pv = (val); \
-                 if (PSX_UNLIKELY(!psx_ovl_pgxp_fast_load(_pf, _pi, _pa, _pv))) \
-                     psx_pgxp_load_ovl_cold(cpu, _pi, _pa, _pv); \
-             } \
-         } } while (0)
+    do { const uint32_t _pi = (instr); \
+         if (g_ovl_pgxp_fast_p->active && PGXP_MEM_ON_MASK(*g_ovl_pgxp_mem_skip_p, _pi)) \
+             psx_pgxp_load_ovl_cold(cpu, _pi, (addr), (val)); } while (0)
 #define PGXP_STORE(instr, addr, val) \
-    do { const PGXPFast *_pf = g_ovl_pgxp_fast_p; \
-         if (_pf->active) { \
-             const uint32_t _pi = (instr); \
-             if (PGXP_MEM_ON_MASK(*g_ovl_pgxp_mem_skip_p, _pi)) { \
-                 const uint32_t _pa = (addr); \
-                 if (PSX_UNLIKELY(!psx_ovl_pgxp_fast_store(_pf, _pi, _pa))) \
-                     psx_pgxp_store_ovl_cold(cpu, _pi, _pa, (val)); \
-             } \
-         } } while (0)
+    do { const uint32_t _pi = (instr); \
+         if (g_ovl_pgxp_fast_p->active && PGXP_MEM_ON_MASK(*g_ovl_pgxp_mem_skip_p, _pi)) \
+             psx_pgxp_store_ovl_cold(cpu, _pi, (addr), (val)); } while (0)
 #define PGXP_ALU(instr, res, s1, s2) \
     do { if (g_ovl_pgxp_fast_p->active) \
-             psx_pgxp_alu_ovl_cold(cpu, (instr), (res), (s1), (s2)); } while (0)
+             psx_pgxp_alu_raw_ovl_cold(cpu, (instr), (res), (s1), (s2)); } while (0)
 #define PGXP_ALU_K(k, instr, res, s1, s2) \
-    do { const PGXPFast *_pf = g_ovl_pgxp_fast_p; \
-         if (_pf->active && (*g_ovl_pgxp_alu_mask_p & (1u << (k)))) { \
-             const uint32_t _pi = (instr), _pr = (res); \
-             if (PSX_UNLIKELY(!psx_ovl_pgxp_fast_alu(_pf, _pi, _pr))) \
-                 psx_pgxp_alu_ovl_cold(cpu, _pi, _pr, (s1), (s2)); \
-         } } while (0)
+    do { if (g_ovl_pgxp_fast_p->active && (*g_ovl_pgxp_alu_mask_p & (1u << (k)))) \
+             psx_pgxp_alu_ovl_cold(cpu, (instr), (res), (s1), (s2)); } while (0)
 #define PGXP_MULDIV(instr, hi, lo, s1, s2) \
     do { if (g_ovl_pgxp_fast_p->active) \
              psx_pgxp_muldiv_ovl_cold(cpu, (instr), (hi), (lo), (s1), (s2)); } while (0)
@@ -723,41 +720,24 @@ static inline int psx_ovl_pgxp_fast_alu(const PGXPFast *pf, uint32_t instr, uint
         if (c && g_cbs.cpu_charge) g_cbs.cpu_charge(c); \
         return (T)cpu->read_fn(addr); \
     } \
-    static inline __attribute__((always_inline)) int name(uint32_t packed, uint32_t addr, \
-                                                          T *out, uint32_t *lc) { \
-        if (PSX_LIKELY((addr & ((size) - 1u)) == 0u && \
+    static inline int name(uint32_t packed, uint32_t addr, T *out, uint32_t *lc) { \
+        uint8_t * const fm = *g_ovl_fastmem_base_p; \
+        if (PSX_LIKELY(fm != NULL && (addr & ((size) - 1u)) == 0u && \
                        (*g_ovl_ls_mode_p | (int)*g_ovl_ds_recording_p | (int)*g_ovl_cyc_gate_p) == 0)) { \
-            uint8_t * const fm = *g_ovl_fastmem_base_p; \
-            if (PSX_LIKELY(fm != NULL)) { \
-                if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) { \
-                    *lc += (c_ram); \
-                    memcpy(out, fm + addr, sizeof(T)); \
-                    return 1; \
-                } \
-                if (psx_fm_is_scratch_fast(addr, (size))) { \
-                    *lc += (c_scr); \
-                    memcpy(out, fm + addr, sizeof(T)); \
-                    return 1; \
-                } \
-            } else if (addr < 0xC0000000u) { \
-                const uint32_t phys = addr & 0x1FFFFFFFu; \
-                if (phys < PSX_MAIN_RAM_WINDOW_BYTES && g_cbs.ram_base) { \
-                    *lc += (c_ram); \
-                    memcpy(out, g_cbs.ram_base + (phys & *g_ovl_ram_mask_p), sizeof(T)); \
-                    return 1; \
-                } \
-                if (phys - (uint32_t)PSX_SCRATCH_PHYS <= (uint32_t)PSX_SCRATCH_BYTES - (size) && \
-                    g_cbs.scratch_base) { \
-                    *lc += (c_scr); \
-                    memcpy(out, g_cbs.scratch_base + (phys - (uint32_t)PSX_SCRATCH_PHYS), sizeof(T)); \
-                    return 1; \
-                } \
+            if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) { \
+                *lc += (c_ram); \
+                memcpy(out, fm + addr, sizeof(T)); \
+                return 1; \
+            } \
+            if (psx_fm_is_scratch_fast(addr, (size))) { \
+                *lc += (c_scr); \
+                memcpy(out, fm + addr, sizeof(T)); \
+                return 1; \
             } \
         } \
         return 0; \
     } \
-    static inline __attribute__((always_inline)) T name##_direct(uint32_t packed, CPUState *cpu, \
-                                                                 uint32_t addr) { \
+    static inline T name##_direct(uint32_t packed, CPUState *cpu, uint32_t addr) { \
         T v; uint32_t lc = 0u; \
         if (PSX_LIKELY(name(packed, addr, &v, &lc))) { \
             if (lc) ovl_ln_publish(lc); \
@@ -771,36 +751,20 @@ PSX_OVL_LOAD_FN(uint8_t,  ovl_ln_load_byte, read_byte, 1u, 2u, (packed & 3u) + 5
 PSX_OVL_LOAD_FN(uint32_t, ovl_ln_lwc2,      read_word, 4u, 1u, (packed & 3u) + 4u, 0u)
 #undef PSX_OVL_LOAD_FN
 
-static inline __attribute__((always_inline)) uint8_t *ovl_store_ptr(const CPUState *cpu,
-                                                                    uint32_t addr, uint32_t size) {
-    if (PSX_UNLIKELY((addr & (size - 1u)) != 0u)) return NULL;
-    if (PSX_UNLIKELY((*g_ovl_mem_gate_p | (cpu->cop0[12] & 0x10000u)) != 0u)) return NULL;
+static inline uint8_t *ovl_store_ptr(const CPUState *cpu, uint32_t addr, uint32_t size) {
     uint8_t * const fm = *g_ovl_fastmem_base_p;
-    if (PSX_LIKELY(fm != NULL)) {
-        if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
-            const uint32_t off = addr & *g_ovl_ram_mask_p;
-            const uint32_t kind = g_ovl_store_page_p[off >> PSX_STORE_PAGE_SHIFT];
-            if (PSX_LIKELY(kind == 1u ||
-                           (kind == 2u && ((g_ovl_text_line_bitmap_p[off >> 11] >> ((off >> 6) & 31u)) & 1u))))
-                return fm + addr;
-            return NULL;
-        }
-        if (psx_fm_is_scratch_fast(addr, size)) return fm + addr;
+    if (PSX_UNLIKELY(fm == NULL || (addr & (size - 1u)) != 0u ||
+                     (*g_ovl_mem_gate_p | (cpu->cop0[12] & 0x10000u)) != 0u))
         return NULL;
-    }
-    if (addr >= 0xC0000000u) return NULL;
-    const uint32_t phys = addr & 0x1FFFFFFFu;
-    if (phys < PSX_MAIN_RAM_WINDOW_BYTES && g_cbs.ram_base) {
-        const uint32_t off = phys & *g_ovl_ram_mask_p;
+    if (PSX_LIKELY(psx_fm_is_ram_fast(addr))) {
+        const uint32_t off = addr & *g_ovl_ram_mask_p;
         const uint32_t kind = g_ovl_store_page_p[off >> PSX_STORE_PAGE_SHIFT];
-        if (kind == 1u ||
-            (kind == 2u && ((g_ovl_text_line_bitmap_p[off >> 11] >> ((off >> 6) & 31u)) & 1u)))
-            return g_cbs.ram_base + off;
+        if (PSX_LIKELY(kind == 1u ||
+                       (kind == 2u && ((g_ovl_text_line_bitmap_p[off >> 11] >> ((off >> 6) & 31u)) & 1u))))
+            return fm + addr;
         return NULL;
     }
-    const uint32_t so = phys - (uint32_t)PSX_SCRATCH_PHYS;
-    if (so <= (uint32_t)PSX_SCRATCH_BYTES - size && g_cbs.scratch_base)
-        return g_cbs.scratch_base + so;
+    if (psx_fm_is_scratch_fast(addr, size)) return fm + addr;
     return NULL;
 }
 
@@ -809,8 +773,7 @@ static inline __attribute__((always_inline)) uint8_t *ovl_store_ptr(const CPUSta
         ovl_flush_cycles_inline(); \
         cpu->write_##kind(addr, val); \
     } \
-    static inline __attribute__((always_inline)) void ovl_store_##kind##_direct(CPUState *cpu, \
-                                                                                uint32_t addr, T val) { \
+    static inline void ovl_store_##kind##_direct(CPUState *cpu, uint32_t addr, T val) { \
         uint8_t *p = (cpu->write_##kind == g_ovl_psx_write_##kind##_fn) \
                          ? ovl_store_ptr(cpu, addr, (size)) : NULL; \
         if (PSX_LIKELY(p != NULL)) { \
@@ -856,49 +819,49 @@ static PSX_COLD_HELPER void ovl_edge_cold(CPUState *cpu, uint32_t resume_pc) {
     if (g_cbs.check_interrupts_at) g_cbs.check_interrupts_at(cpu, resume_pc);
     else if (g_cbs.check_interrupts) g_cbs.check_interrupts(cpu);
 }
-static inline __attribute__((always_inline)) int ovl_cyc_flush_quiet(void) {
-    if (PSX_UNLIKELY((*g_ovl_cyc_gate_p | (uint32_t)*g_ovl_guest_time_frozen_p) != 0u))
-        return 0;
-    const uint32_t pend = s_pending_cycles;
-    const uint32_t b = *g_ovl_cyc_batch_p;
-    const uint32_t total = b + pend;
-    if (PSX_UNLIKELY(total < b)) return 0;
-    if (total != 0u) {
-        const uint64_t cyc = *g_ovl_cycle_count_p;
-        const uint64_t next = *g_ovl_next_service_cycle_p;
-        if (PSX_UNLIKELY(next == 0u || cyc + (uint64_t)total >= next)) return 0;
-        *g_ovl_cyc_batch_p = 0u;
-        *g_ovl_cyc_batch_limit_p = 0u;
-        *g_ovl_cycle_count_p = cyc + (uint64_t)total;
-        s_pending_cycles = 0u;
-    }
-    return 1;
-}
-static inline __attribute__((always_inline)) int ovl_edge_quiet(CPUState *cpu, uint32_t resume_pc) {
-    if (PSX_UNLIKELY(!ovl_cyc_flush_quiet())) return 0;
-    const uint32_t sw = cpu->cop0[13] & cpu->cop0[12] & 0x0300u;
-    if (PSX_LIKELY(((*g_ovl_i_stat_p & *g_ovl_i_mask_p) | sw) == 0u &&
-                   ((uint32_t)(*g_ovl_in_exception_p | *g_ovl_defer_switch_p |
-                               *g_ovl_netplay_seen_p | *g_ovl_ls_suppress_p |
-                               *g_ovl_in_shadow_p | *g_ovl_suppress_irq_p) |
-                    *g_ovl_dirty_resume_p | *g_ovl_irq_budget_p) == 0u)) {
-        const uint32_t m = *g_ovl_irq_fast_maint_p + 1u;
-        if (PSX_LIKELY((m & 0x3FFFu) != 0u)) {
-            if (PSX_UNLIKELY(*g_ovl_idle_skip_p > 0)) {
-                const int n = *g_ovl_idle_area_count_p;
-                for (int i = 0; i < n; i++) {
-                    if (g_ovl_idle_area_sites_p[i] == resume_pc) return 0;
-                }
+static PSX_PRESERVE_MOST __attribute__((noinline)) int ovl_edge_fast_pm(
+        CPUState *cpu, uint32_t resume_pc, uint32_t lc) {
+    if (PSX_LIKELY((*g_ovl_cyc_gate_p | (uint32_t)*g_ovl_guest_time_frozen_p) == 0u)) {
+        const uint32_t pend = s_pending_cycles;
+        const uint32_t b = *g_ovl_cyc_batch_p;
+        const uint64_t total = (uint64_t)b + (uint64_t)pend + (uint64_t)lc;
+        if (total != 0u) {
+            const uint64_t cyc = *g_ovl_cycle_count_p;
+            const uint64_t next = *g_ovl_next_service_cycle_p;
+            if (PSX_UNLIKELY(next == 0u || cyc + total >= next)) {
+                if (lc) ovl_ln_publish(lc);
+                return 0;
             }
-            *g_ovl_irq_fast_maint_p = m;
-            return 1;
+            *g_ovl_cyc_batch_p = 0u;
+            *g_ovl_cyc_batch_limit_p = 0u;
+            *g_ovl_cycle_count_p = cyc + total;
+            s_pending_cycles = 0u;
         }
+        const uint32_t sw = cpu->cop0[13] & cpu->cop0[12] & 0x0300u;
+        if (PSX_LIKELY(((*g_ovl_i_stat_p & *g_ovl_i_mask_p) | sw) == 0u &&
+                       ((uint32_t)(*g_ovl_in_exception_p | *g_ovl_defer_switch_p |
+                                   *g_ovl_netplay_seen_p | *g_ovl_ls_suppress_p |
+                                   *g_ovl_in_shadow_p | *g_ovl_suppress_irq_p) |
+                        *g_ovl_dirty_resume_p | *g_ovl_irq_budget_p) == 0u)) {
+            const uint32_t m = *g_ovl_irq_fast_maint_p + 1u;
+            if (PSX_LIKELY((m & 0x3FFFu) != 0u)) {
+                if (PSX_UNLIKELY(*g_ovl_idle_skip_p > 0)) {
+                    const int n = *g_ovl_idle_area_count_p;
+                    for (int i = 0; i < n; i++) {
+                        if (g_ovl_idle_area_sites_p[i] == resume_pc) return 0;
+                    }
+                }
+                *g_ovl_irq_fast_maint_p = m;
+                return 1;
+            }
+        }
+        return 0;
     }
+    if (lc) ovl_ln_publish(lc);
     return 0;
 }
-static inline __attribute__((always_inline)) void ovl_check_interrupts_at_inline(CPUState *cpu,
-                                                                                 uint32_t resume_pc) {
-    if (PSX_UNLIKELY(!ovl_edge_quiet(cpu, resume_pc)))
+static inline void ovl_check_interrupts_at_inline(CPUState *cpu, uint32_t resume_pc) {
+    if (PSX_UNLIKELY(!ovl_edge_fast_pm(cpu, resume_pc, 0u)))
         ovl_edge_cold(cpu, resume_pc);
 }
 
@@ -972,7 +935,7 @@ static inline __attribute__((always_inline)) int ovl_cyc_charge_quiet(uint32_t c
 } while (0)
 #define PSX_B2_EDGE(pc, OUT, IN) do { \
     const uint32_t _b2p = (pc); \
-    if (PSX_UNLIKELY(!ovl_edge_quiet(cpu, _b2p))) { OUT ovl_edge_cold(cpu, _b2p); IN } \
+    if (PSX_UNLIKELY(!ovl_edge_fast_pm(cpu, _b2p, 0u))) { OUT ovl_edge_cold(cpu, _b2p); IN } \
 } while (0)
 #define PSX_B2_EDGE_FWD(pc, OUT, IN) PSX_B2_EDGE(pc, OUT, IN)
 #define PSX_B2_SLICE(addr, n, se, OUT, IN) do { \
@@ -1037,9 +1000,8 @@ static inline __attribute__((always_inline)) int ovl_cyc_charge_quiet(uint32_t c
     else { PSX_LN_PUB(); OUT ovl_cyc_charge_cold(_b2c); } \
 } while (0)
 #define PSX_LN_EDGE(pc, OUT, IN) do { \
-    const uint32_t _b2p = (pc); \
-    PSX_LN_PUB(); \
-    if (PSX_UNLIKELY(!ovl_edge_quiet(cpu, _b2p))) { OUT ovl_edge_cold(cpu, _b2p); IN } \
+    const uint32_t _b2p = (pc), _b2l = _psx_lc; _psx_lc = 0u; \
+    if (PSX_UNLIKELY(!ovl_edge_fast_pm(cpu, _b2p, _b2l))) { OUT ovl_edge_cold(cpu, _b2p); IN } \
 } while (0)
 #define PSX_LN_EDGE_FWD(pc, OUT, IN) PSX_LN_EDGE(pc, OUT, IN)
 #define PSX_LN_SLICE(addr, n, se, OUT, IN) do { \
