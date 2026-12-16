@@ -26,6 +26,24 @@ uint64_t *g_psx_bail_resolved_p = &s_ctr_dummy1;
 static uint32_t s_last_store_pc_local;
 uint32_t *g_psx_last_store_pc_p = &s_last_store_pc_local;
 
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+#include "psx_fastmem.h"
+#include "pgxp_fast.h"
+/* Safe pre-init defaults so a call before overlay_init never dereferences NULL. */
+static uint32_t        s_ovl_ram_mask_dummy      = 0x1FFFFFu;
+static const uint32_t *g_ovl_ram_mask_p          = &s_ovl_ram_mask_dummy;
+static PGXPFast        s_ovl_pgxp_fast_dummy;
+static PGXPValue       s_ovl_pgxp_gpr_dummy[34];
+static PGXPScalar      s_ovl_pgxp_gpr_s_dummy[34];
+static uint32_t        s_ovl_pgxp_alu_mask_dummy = 0u;
+static uint32_t        s_ovl_pgxp_mem_skip_dummy = 0xFFFFFFFFu;
+static PGXPFast       *g_ovl_pgxp_fast_p         = &s_ovl_pgxp_fast_dummy;
+static PGXPValue      *g_ovl_pgxp_gpr_p          = s_ovl_pgxp_gpr_dummy;
+static PGXPScalar     *g_ovl_pgxp_gpr_s_p        = s_ovl_pgxp_gpr_s_dummy;
+static const uint32_t *g_ovl_pgxp_alu_mask_p     = &s_ovl_pgxp_alu_mask_dummy;
+static const uint32_t *g_ovl_pgxp_mem_skip_p     = &s_ovl_pgxp_mem_skip_dummy;
+#endif
+
 PSX_OVERLAY_EXPORT int overlay_abi(void) {
     return PSX_OVERLAY_ABI_VERSION | (PSX_OVERLAY_FLAVOR << 16);
 }
@@ -37,6 +55,22 @@ PSX_OVERLAY_EXPORT void overlay_init(const OverlayCallbacks *cbs) {
     if (g_cbs.bail_resolved)  g_psx_bail_resolved_p = g_cbs.bail_resolved;
     g_psx_last_store_pc_p = g_cbs.last_store_pc ? g_cbs.last_store_pc
                                                 : &s_last_store_pc_local;
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+    g_ovl_ram_mask_p = g_cbs.ram_mask_ptr ? g_cbs.ram_mask_ptr : &s_ovl_ram_mask_dummy;
+    if (g_cbs.pgxp_fast_ptr && g_cbs.pgxp_gpr_ptr && g_cbs.pgxp_gpr_s_ptr) {
+        g_ovl_pgxp_fast_p  = g_cbs.pgxp_fast_ptr;
+        g_ovl_pgxp_gpr_p   = g_cbs.pgxp_gpr_ptr;
+        g_ovl_pgxp_gpr_s_p = g_cbs.pgxp_gpr_s_ptr;
+    } else {
+        g_ovl_pgxp_fast_p  = &s_ovl_pgxp_fast_dummy;
+        g_ovl_pgxp_gpr_p   = s_ovl_pgxp_gpr_dummy;
+        g_ovl_pgxp_gpr_s_p = s_ovl_pgxp_gpr_s_dummy;
+    }
+    g_ovl_pgxp_alu_mask_p = g_cbs.pgxp_alu_mask_ptr ? g_cbs.pgxp_alu_mask_ptr
+                                                    : &s_ovl_pgxp_alu_mask_dummy;
+    g_ovl_pgxp_mem_skip_p = g_cbs.pgxp_mem_skip_ptr ? g_cbs.pgxp_mem_skip_ptr
+                                                    : &s_ovl_pgxp_mem_skip_dummy;
+#endif
 }
 
 void psx_dispatch_call(CPUState *cpu, uint32_t addr, uint32_t ra) {
@@ -112,7 +146,6 @@ int psx_game_text_native_ok(uint32_t addr) {
 /* ABI v32 Tier-1 inline Fastmem RAM/Scratchpad load helpers (Clang -O3 shards).
  * Guarded away on TinyCC so Tier-0 TCC compiles stay minimal and instant. */
 #if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
-#include "psx_fastmem.h"
 static inline int psx_ov_fm_fast_ok(void) {
     return g_cbs.fastmem_base_ptr && *g_cbs.fastmem_base_ptr &&
            g_cbs.cyc_gate_ptr && (*g_cbs.cyc_gate_ptr == 0u) &&
@@ -435,5 +468,149 @@ void psx_pgxp_muldiv(struct CPUState *cpu, uint32_t instr, uint32_t hi, uint32_t
 void psx_pgxp_cop2(struct CPUState *cpu, uint32_t instr, uint32_t value, uint32_t addr) {
     if (g_cbs.pgxp && g_cbs.pgxp->cop2) g_cbs.pgxp->cop2(cpu, instr, value, addr);
 }
+#if defined(PSX_OVERLAY_TIER) && (PSX_OVERLAY_TIER >= 1) && !defined(__TINYC__)
+/* ABI v33 Tier-1 inline PGXP gate + pgxp_fast fast-path with preserve_most
+ * cold fallbacks so suppressed/unmarked instructions keep volatile GPRs live. */
+static PSX_COLD_HELPER void psx_pgxp_load_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
+    if (g_cbs.pgxp && g_cbs.pgxp->load) g_cbs.pgxp->load(cpu, instr, addr, value);
+}
+static PSX_COLD_HELPER void psx_pgxp_store_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t addr, uint32_t value) {
+    if (g_cbs.pgxp && g_cbs.pgxp->store) g_cbs.pgxp->store(cpu, instr, addr, value);
+}
+static PSX_COLD_HELPER void psx_pgxp_alu_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t result, uint32_t s1, uint32_t s2) {
+    if (g_cbs.pgxp && g_cbs.pgxp->alu) g_cbs.pgxp->alu(cpu, instr, result, s1, s2);
+}
+static PSX_COLD_HELPER void psx_pgxp_muldiv_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t hi, uint32_t lo, uint32_t s1, uint32_t s2) {
+    if (g_cbs.pgxp && g_cbs.pgxp->muldiv) g_cbs.pgxp->muldiv(cpu, instr, hi, lo, s1, s2);
+}
+static PSX_COLD_HELPER void psx_pgxp_cop2_ovl_cold(struct CPUState *cpu, uint32_t instr, uint32_t value, uint32_t addr) {
+    if (g_cbs.pgxp && g_cbs.pgxp->cop2) g_cbs.pgxp->cop2(cpu, instr, value, addr);
+}
+static inline int psx_ovl_pgxp_unmarked(const PGXPFast *pf, uint32_t addr) {
+    const uint32_t m = addr & 0x1FFFFFFFu;
+    const uint8_t *bits = pf->live_bits;
+    if (m >= PSX_MAIN_RAM_WINDOW_BYTES) {
+        if ((m & 0xFFFFFC00u) != 0x1F800000u || !bits) return -1;
+        const uint32_t i = PGXP_FAST_SCRATCH_BIT0 + ((m & 0x3FCu) >> 2);
+        return !((bits[i >> 3] >> (i & 7u)) & 1u);
+    }
+    if (!pf->ram) return 1;
+    if (!bits) return -1;
+    const uint32_t i = (m & *g_ovl_ram_mask_p) >> 2;
+    return !((bits[i >> 3] >> (i & 7u)) & 1u);
+}
+static inline int psx_ovl_pgxp_fast_load(const PGXPFast *pf, uint32_t instr, uint32_t addr, uint32_t value) {
+    const uint32_t rt = (instr >> 16) & 31u;
+    if (rt == 0u) return 1;
+    if ((instr >> 26) != 0x23u || !pf->mem_live || psx_ovl_pgxp_unmarked(pf, addr) != 1)
+        return 0;
+    g_ovl_pgxp_gpr_s_p[rt].gen = 0;
+    PGXPValue *d = &g_ovl_pgxp_gpr_p[rt];
+    d->x16 = 0; d->y16 = 0; d->z = 0;
+    d->flags = 0;
+    d->value = value;
+    d->gen = pf->gen;
+    return 1;
+}
+static inline int psx_ovl_pgxp_fast_store(const PGXPFast *pf, uint32_t instr, uint32_t addr) {
+    if ((instr >> 26) != 0x2Bu || !pf->mem_live || pf->cpu_mode) return 0;
+    const uint32_t rt = (instr >> 16) & 31u;
+    if (rt != 0u) {
+        const PGXPValue *s = &g_ovl_pgxp_gpr_p[rt];
+        if (s->gen == pf->gen && (s->flags & PGXP_FAST_F_VXY)) return 0;
+    }
+    return psx_ovl_pgxp_unmarked(pf, addr) == 1;
+}
+static inline void psx_ovl_pgxp_fast_move(const PGXPFast *pf, uint32_t d, uint32_t s, uint32_t result) {
+    PGXPValue *dst = &g_ovl_pgxp_gpr_p[d];
+    if (s != 0u && g_ovl_pgxp_gpr_p[s].gen == pf->gen) {
+        PGXPValue v = g_ovl_pgxp_gpr_p[s];
+        const uint32_t diff = v.value ^ result;
+        if (diff) v.flags &= (uint16_t)~8u;
+        if ((v.flags & 1u) && (diff & 0x0000FFFFu)) v.flags &= (uint16_t)~(1u | 16u | 4u);
+        if ((v.flags & 2u) && (diff & 0xFFFF0000u)) v.flags &= (uint16_t)~(2u | 32u | 4u);
+        v.value = result;
+        *dst = v;
+        return;
+    }
+    dst->x16 = 0; dst->y16 = 0; dst->z = 0;
+    dst->flags = 0;
+    dst->value = result;
+    dst->gen = pf->gen;
+}
+static inline int psx_ovl_pgxp_fast_alu(const PGXPFast *pf, uint32_t instr, uint32_t result) {
+    if (pf->cpu_mode) return 0;
+    const uint32_t op = instr >> 26, rs = (instr >> 21) & 31u, rt = (instr >> 16) & 31u;
+    if (op == 0u) {
+        const uint32_t funct = instr & 63u, rd = (instr >> 11) & 31u;
+        if (funct == 0x11u || funct == 0x13u) return 0;
+        if (rd == 0u) return 1;
+        if ((funct == 0x25u && (rs == 0u || rt == 0u)) ||
+            (funct >= 0x20u && funct <= 0x23u && (rt == 0u || (funct < 0x22u && rs == 0u)))) {
+            psx_ovl_pgxp_fast_move(pf, rd, rt == 0u ? rs : rt, result);
+            return 1;
+        }
+        return 0;
+    }
+    if (rt == 0u) return 1;
+    if (op == 0x0Fu) {
+        PGXPValue *dst = &g_ovl_pgxp_gpr_p[rt];
+        dst->x16 = 0;
+        dst->y16 = (int32_t)(result & 0xFFFF0000u);
+        dst->z = 0;
+        dst->flags = PGXP_FAST_F_VXY;
+        dst->value = result;
+        dst->gen = pf->gen;
+        return 1;
+    }
+    if ((op == 0x08u || op == 0x09u) && (instr & 0xFFFFu) == 0u) {
+        psx_ovl_pgxp_fast_move(pf, rt, rs, result);
+        return 1;
+    }
+    return 0;
+}
+#undef PGXP_LOAD
+#undef PGXP_STORE
+#undef PGXP_ALU
+#undef PGXP_ALU_K
+#undef PGXP_MULDIV
+#undef PGXP_COP2
+#define PGXP_LOAD(instr, addr, val) \
+    do { const PGXPFast *_pf = g_ovl_pgxp_fast_p; \
+         if (_pf->active) { \
+             const uint32_t _pi = (instr); \
+             if (PGXP_MEM_ON_MASK(*g_ovl_pgxp_mem_skip_p, _pi)) { \
+                 const uint32_t _pa = (addr), _pv = (val); \
+                 if (PSX_UNLIKELY(!psx_ovl_pgxp_fast_load(_pf, _pi, _pa, _pv))) \
+                     psx_pgxp_load_ovl_cold(cpu, _pi, _pa, _pv); \
+             } \
+         } } while (0)
+#define PGXP_STORE(instr, addr, val) \
+    do { const PGXPFast *_pf = g_ovl_pgxp_fast_p; \
+         if (_pf->active) { \
+             const uint32_t _pi = (instr); \
+             if (PGXP_MEM_ON_MASK(*g_ovl_pgxp_mem_skip_p, _pi)) { \
+                 const uint32_t _pa = (addr); \
+                 if (PSX_UNLIKELY(!psx_ovl_pgxp_fast_store(_pf, _pi, _pa))) \
+                     psx_pgxp_store_ovl_cold(cpu, _pi, _pa, (val)); \
+             } \
+         } } while (0)
+#define PGXP_ALU(instr, res, s1, s2) \
+    do { if (g_ovl_pgxp_fast_p->active) \
+             psx_pgxp_alu_ovl_cold(cpu, (instr), (res), (s1), (s2)); } while (0)
+#define PGXP_ALU_K(k, instr, res, s1, s2) \
+    do { const PGXPFast *_pf = g_ovl_pgxp_fast_p; \
+         if (_pf->active && (*g_ovl_pgxp_alu_mask_p & (1u << (k)))) { \
+             const uint32_t _pi = (instr), _pr = (res); \
+             if (PSX_UNLIKELY(!psx_ovl_pgxp_fast_alu(_pf, _pi, _pr))) \
+                 psx_pgxp_alu_ovl_cold(cpu, _pi, _pr, (s1), (s2)); \
+         } } while (0)
+#define PGXP_MULDIV(instr, hi, lo, s1, s2) \
+    do { if (g_ovl_pgxp_fast_p->active) \
+             psx_pgxp_muldiv_ovl_cold(cpu, (instr), (hi), (lo), (s1), (s2)); } while (0)
+#define PGXP_COP2(instr, val, addr) \
+    do { if (g_ovl_pgxp_fast_p->active) \
+             psx_pgxp_cop2_ovl_cold(cpu, (instr), (val), (addr)); } while (0)
+#endif /* PSX_OVERLAY_TIER >= 1 */
 #endif /* PSX_PGXP */
 /* ----------------------------------------------------------------------- */

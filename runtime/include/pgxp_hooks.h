@@ -112,11 +112,15 @@ extern uint32_t g_pgxp_alu_mask;   /* pgxp_session.cpp */
  * into the plain integer position, never a wrong one. */
 #define PGXP_MEM_SKIP_WORDS ((1u << 0) | (1u << 1) | (1u << 4) | (1u << 5) | (1u << 8) | (1u << 9))
 extern uint32_t g_pgxp_mem_skip;   /* pgxp_session.cpp */
-#define PGXP_MEM_ON(instr) (!((g_pgxp_mem_skip >> (((uint32_t)(instr) >> 26) & 31u)) & 1u))
+#define PGXP_MEM_ON_MASK(skip, instr) (!(((uint32_t)(skip) >> (((uint32_t)(instr) >> 26) & 31u)) & 1u))
+#define PGXP_MEM_ON(instr) PGXP_MEM_ON_MASK(g_pgxp_mem_skip, (instr))
 
 #if defined(PSX_PGXP) && PSX_PGXP
 #if defined(PSX_OVERLAY_DLL_BUILD)
-/* Overlay DLLs cannot see the mask: the host's hook table applies it. */
+/* Tier-0 overlay DLLs forward through the host's masked hook table; Tier-1
+ * shards (-DPSX_OVERLAY_TIER=1) redefine these macros in
+ * overlay_dispatch_preamble.c.inc with inline active/mask/pgxp_fast checks and
+ * PSX_COLD_HELPER (preserve_most) fallbacks. */
 #define PGXP_LOAD(instr, addr, val)              psx_pgxp_load(cpu, (instr), (addr), (val))
 #define PGXP_STORE(instr, addr, val)             psx_pgxp_store(cpu, (instr), (addr), (val))
 #else

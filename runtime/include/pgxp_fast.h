@@ -56,12 +56,13 @@ extern PGXPScalar g_pgxp_gpr_s[34];
 
 #define PGXP_FAST_F_VXY 3u   /* PGXP_F_VX | PGXP_F_VY (pgxp.cpp) */
 
-#if defined(PSX_PGXP) && PSX_PGXP && !defined(PSX_OVERLAY_DLL_BUILD) && !defined(PGXP_ENGINE_IMPL)
-
 /* pgxp.cpp's live-bit index of the first scratchpad slot (ck_index: the RAM,
- * GPU-DMA aperture and mod-memory slots come first). */
+ * GPU-DMA aperture and mod-memory slots come first). Shared with Tier-1
+ * overlay shards (overlay_dispatch_preamble.c.inc). */
 #define PGXP_FAST_SCRATCH_BIT0 ((PSX_MAIN_RAM_BACKING_BYTES >> 2) + (PSX_MOD_GPU_DMA_APERTURE_SIZE >> 2) + \
                                 (PSX_MOD_MEMORY_SIZE >> 2))
+
+#if defined(PSX_PGXP) && PSX_PGXP && !defined(PSX_OVERLAY_DLL_BUILD) && !defined(PGXP_ENGINE_IMPL)
 
 /* The slot of a word access has no live bit (1), has one (0), or the hook
  * must decide (-1). pgxp.cpp pgxp_ptr + live_marked for the RAM window and the
