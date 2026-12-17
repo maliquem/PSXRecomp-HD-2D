@@ -1304,10 +1304,27 @@ void spu_init(void) {
 }
 
 static int s_turbo_decimate = 0;
+static SpuPreclampTapFn s_preclamp_tap_fn = NULL;
+static void *s_preclamp_tap_user = NULL;
+
+static inline void spu_preclamp_push(float *buf, int *pos,
+                                     SpuPreclampTapFn fn, void *user,
+                                     float l, float r) {
+    buf[(*pos) * 2 + 0] = l;
+    buf[(*pos) * 2 + 1] = r;
+    if (++(*pos) == 2048) {
+        fn(buf, *pos, user);
+        *pos = 0;
+    }
+}
 
 #ifndef SPUC
 void spu_set_turbo_decimate(int enabled) { s_turbo_decimate = enabled ? 1 : 0; }
 int  spu_get_turbo_decimate(void) { return s_turbo_decimate; }
+void spu_set_preclamp_tap(SpuPreclampTapFn fn, void *user) {
+    s_preclamp_tap_fn = fn;
+    s_preclamp_tap_user = user;
+}
 #endif
 
 static void decode_block_header_only(SpuVoice *v) {
@@ -1434,7 +1451,12 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
         }
     }
 
-    if (s_turbo_decimate && enabled &&
+    const SpuPreclampTapFn tap_fn = s_preclamp_tap_fn;
+    void *const tap_user = s_preclamp_tap_user;
+    static float s_preclamp_buf[2048 * 2];
+    int preclamp_pos = 0;
+
+    if (s_turbo_decimate && !tap_fn && enabled &&
         voice_pmon_mask() == 0u &&
         spu_voice_major_ok(frames, mix_voices, ctrl, rev_wren)) {
         g_spu_blocks++;
@@ -1541,6 +1563,13 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
                 mix_r += wet_r;
             }
 
+            if (tap_fn) {
+                const float norm = 1.0f / (32768.0f * 32768.0f);
+                spu_preclamp_push(s_preclamp_buf, &preclamp_pos, tap_fn, tap_user,
+                                  ((float)mix_l * (float)main_l) * norm,
+                                  ((float)mix_r * (float)main_r) * norm);
+            }
+
             mix_l = clamp16(mix_l);
             mix_r = clamp16(mix_r);
             mix_l = ((int32_t)mix_l * main_l) >> 15;
@@ -1553,6 +1582,9 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
             if (right_peak > frame_peak) frame_peak = right_peak;
             if (frame_peak) nonzero_frames++;
             if (frame_peak > block_peak) block_peak = frame_peak;
+        }
+        if (tap_fn && preclamp_pos > 0) {
+            tap_fn(s_preclamp_buf, preclamp_pos, tap_user);
         }
         render_frames += (uint64_t)frames;
         last_peak = block_peak;
@@ -1724,6 +1756,13 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
                 mix_r += wet_r;
             }
 
+            if (tap_fn) {
+                const float norm = 1.0f / (32768.0f * 32768.0f);
+                spu_preclamp_push(s_preclamp_buf, &preclamp_pos, tap_fn, tap_user,
+                                  ((float)mix_l * (float)main_l) * norm,
+                                  ((float)mix_r * (float)main_r) * norm);
+            }
+
             /* The 16-bit mix bus saturates BEFORE the main volume applies
              * (documented mixer order: sum -> saturate -> main volume). */
             mix_l = clamp16(mix_l);
@@ -1740,10 +1779,20 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
             if (!cd_audio_pop(&cd_l, &cd_r) && cd_on && cd_push_frames != 0)
                 cd_underflow_frames++;
             if (cd_on) {
-                mix_l = clamp16(((int32_t)cd_l * cd_vol_l) >> 15);
-                mix_r = clamp16(((int32_t)cd_r * cd_vol_r) >> 15);
+                int32_t raw_l = ((int32_t)cd_l * cd_vol_l) >> 15;
+                int32_t raw_r = ((int32_t)cd_r * cd_vol_r) >> 15;
+                if (tap_fn) {
+                    const float norm = 1.0f / (32768.0f * 32768.0f);
+                    spu_preclamp_push(s_preclamp_buf, &preclamp_pos, tap_fn, tap_user,
+                                      ((float)raw_l * (float)main_l) * norm,
+                                      ((float)raw_r * (float)main_r) * norm);
+                }
+                mix_l = clamp16(raw_l);
+                mix_r = clamp16(raw_r);
                 mix_l = ((int32_t)mix_l * main_l) >> 15;
                 mix_r = ((int32_t)mix_r * main_r) >> 15;
+            } else if (tap_fn) {
+                spu_preclamp_push(s_preclamp_buf, &preclamp_pos, tap_fn, tap_user, 0.0f, 0.0f);
             }
         }
 
@@ -1762,6 +1811,9 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
             s_shadow_tap[f].enabled = enabled;
             s_shadow_tap_frame = f + 1;
         }
+    }
+    if (tap_fn && preclamp_pos > 0) {
+        tap_fn(s_preclamp_buf, preclamp_pos, tap_user);
     }
     if (enabled) {
         /* Flush voice-sum tap; if the block was longer than the staging buf,

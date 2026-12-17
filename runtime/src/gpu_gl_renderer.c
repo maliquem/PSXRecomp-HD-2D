@@ -121,6 +121,7 @@
 #include <time.h>
 #include <stdatomic.h>
 #include "png_write.h"   /* png_write_rgb — present_shot readback */
+#include "rqa_dump.h"    /* RQA_SEM_* / RQA_FMT_* / RQA_FLAG_* enums */
 #include "gl_api.h"      /* every GL call below: the driver's OpenGL or sgl */
 
 /* GL_BLEND / GL_STENCIL_TEST enable state, cached. A glIsEnabled() is a
@@ -2620,6 +2621,12 @@ static int   s_bloom_add_only = 0;     /* [video] bloom_source: 1 "additive" (op
 static int  postfx_active(void);
 static void postfx_present(int fresh, int with_aa, int lx, int ly, int lw, int lh);
 static void postfx_pillar_fill(int lx, int ly, int lw, int lh);
+static GlQaDumpHooks s_qa_hooks;
+static int           s_qa_hooks_on = 0;
+static int           s_qa_wrote_scene_raw = 0;
+static void qa_capture_pre_postfx(int path, int dx, int dy, int w, int h,
+                                  int drawable_w, int drawable_h);
+static void qa_capture_post_postfx(int path, int postfx_ran);
 /* HDR output (gl_hdr.inc): opt-in, PSX_HDR. */
 typedef struct {
     int   done, w, h, written;
@@ -2714,12 +2721,18 @@ static void pres_record(int path, int dx, int dy, int w, int h,
      * post-effect chains (bloom, [video] post_shader, AA; gl_postfx.inc). */
     s_hdr_mask_ok = 0;   /* the HDR boost reads this present's mask or none */
     s_hdr_pic_rect[0] = lx; s_hdr_pic_rect[1] = ly; s_hdr_pic_rect[2] = lw; s_hdr_pic_rect[3] = lh;
-    if ((path == GL_PRES_VRAM || path == GL_PRES_WIDE || path == GL_PRES_INTERP) && postfx_active())
+    if (s_qa_hooks_on && !s_fg_presenting)
+        qa_capture_pre_postfx(path, dx, dy, w, h, drawable_w, drawable_h);
+    int qa_pfx_ran = 0;
+    if ((path == GL_PRES_VRAM || path == GL_PRES_WIDE || path == GL_PRES_INTERP) && postfx_active()) {
         postfx_present(path != GL_PRES_INTERP, 1, lx, ly, lw, lh);
-    else if ((path == GL_PRES_VRAM || path == GL_PRES_WIDE || path == GL_PRES_INTERP) && hdr_mask_wanted())
+        qa_pfx_ran = 1;
+    } else if ((path == GL_PRES_VRAM || path == GL_PRES_WIDE || path == GL_PRES_INTERP) && hdr_mask_wanted())
         hdr_mask_present(path != GL_PRES_INTERP, lx, ly, lw, lh);
     if (path == GL_PRES_VRAM || path == GL_PRES_WIDE || path == GL_PRES_INTERP)
         postfx_pillar_fill(lx, ly, lw, lh);     /* blurred side bars (opt-in) */
+    if (s_qa_hooks_on && !s_fg_presenting)
+        qa_capture_post_postfx(path, qa_pfx_ran);
     s_native_surface_pending=s_native_surface_enabled &&
         (path==GL_PRES_VRAM || path==GL_PRES_WIDE || path==GL_PRES_CPU || path==GL_PRES_BLANK);
     s_native_surface_rect[0]=lx;s_native_surface_rect[1]=ly;
@@ -5408,6 +5421,260 @@ static int bcls_lean(int b3d, int tex, int add, int bp) {
 
 #include "gl_postfx.inc"
 #include "gl_hdr.inc"
+
+/* ---- Deterministic agy-vision (--qa-dump) pass capture helpers ------------ */
+void gl_renderer_set_qa_dump_hooks(const GlQaDumpHooks *hooks) {
+    if (hooks && hooks->wants_video_frame && hooks->write_buffer) {
+        s_qa_hooks = *hooks;
+        s_qa_hooks_on = 1;
+    } else {
+        memset(&s_qa_hooks, 0, sizeof(s_qa_hooks));
+        s_qa_hooks_on = 0;
+    }
+    s_qa_wrote_scene_raw = 0;
+}
+
+static int qa_drain_gl_errors(void) {
+    int count = 0;
+    for (int e = 0; e < 16; ++e) {
+        GLenum err = glGetError();
+        if (err == GL_NO_ERROR) break;
+        ++count;
+        if (s_qa_hooks.note_gl_error) s_qa_hooks.note_gl_error();
+    }
+    return count;
+}
+
+static int qa_read_rgba8_topdown(GLuint read_fbo, int x, int y, int w, int h, uint8_t *out) {
+    if (!out || w <= 0 || h <= 0) return 0;
+    const size_t row_bytes = (size_t)w * 4u;
+    const size_t total_bytes = row_bytes * (size_t)h;
+    uint8_t *tmp = (uint8_t *)malloc(total_bytes);
+    if (!tmp) return 0;
+    (void)qa_drain_gl_errors();
+    p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER, read_fbo);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(PSXGL_PACK_ROW_LENGTH, 0);
+    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, tmp);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER, 0);
+    if (qa_drain_gl_errors() != 0) {
+        free(tmp);
+        return 0;
+    }
+    for (int row = 0; row < h; ++row) {
+        memcpy(out + (size_t)row * row_bytes,
+               tmp + (size_t)(h - 1 - row) * row_bytes,
+               row_bytes);
+    }
+    free(tmp);
+    return 1;
+}
+
+static void qa_stage_name_from_path(const char *path, char *out, size_t cap,
+                                    const char *fallback) {
+    if (!out || cap == 0) return;
+    if (!path || !path[0]) {
+        snprintf(out, cap, "%s", fallback);
+        return;
+    }
+    const char *base = path;
+    for (const char *p = path; *p; ++p) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
+    const char *dot = strrchr(base, '.');
+    size_t len = dot && dot > base ? (size_t)(dot - base) : strlen(base);
+    if (len == 0) {
+        snprintf(out, cap, "%s", fallback);
+        return;
+    }
+    if (len >= cap) len = cap - 1;
+    memcpy(out, base, len);
+    out[len] = '\0';
+}
+
+static void qa_capture_pre_postfx(int path, int dx, int dy, int w, int h,
+                                  int drawable_w, int drawable_h) {
+    (void)dx; (void)dy; (void)w; (void)h;
+    uint32_t frame_idx = 0;
+    if (!s_qa_hooks.wants_video_frame(&frame_idx)) return;
+    const float sc = (float)(s_out_scale > 0 ? s_out_scale : 1);
+
+    /* native_1x: 1x VRAM display rect when upscale or post-FX/HDR is active. */
+    if (path != GL_PRES_BLANK && (s_out_scale > 1 || postfx_active() || s_hdr_on)) {
+        if (!rth_replaying()) ensure_cpu();
+        GpuDisplayInfo di;
+        gpu_get_display_info(&di);
+        if (!di.disabled && di.width > 0 && di.height > 0) {
+            const size_t sz = (size_t)di.width * (size_t)di.height * 4u;
+            uint8_t *nat = (uint8_t *)malloc(sz);
+            if (nat) {
+                for (uint32_t py = 0; py < di.height; ++py) {
+                    for (uint32_t px = 0; px < di.width; ++px) {
+                        uint8_t r = 0, g = 0, b = 0;
+                        gpu_display_pixel_rgb(&di, px, py, &r, &g, &b);
+                        const size_t off = ((size_t)py * (size_t)di.width + (size_t)px) * 4u;
+                        nat[off + 0] = r;
+                        nat[off + 1] = g;
+                        nat[off + 2] = b;
+                        nat[off + 3] = 255u;
+                    }
+                }
+                (void)s_qa_hooks.write_buffer(
+                    frame_idx, RQA_SEM_NATIVE_1X, RQA_FMT_RGBA8_UNORM,
+                    di.width, di.height, di.width * 4u, 1.0f, 0.0f, 1.0f,
+                    RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, nat, sz);
+                free(nat);
+            }
+        }
+    }
+
+    /* scene_raw: composed drawable immediately before post-FX stages run. */
+    if (drawable_w > 0 && drawable_h > 0) {
+        const size_t sz = (size_t)drawable_w * (size_t)drawable_h * 4u;
+        uint8_t *raw = (uint8_t *)malloc(sz);
+        if (raw) {
+            if (qa_read_rgba8_topdown(0, 0, 0, drawable_w, drawable_h, raw)) {
+                if (s_qa_hooks.write_buffer(
+                        frame_idx, RQA_SEM_SCENE_RAW, RQA_FMT_RGBA8_UNORM,
+                        (uint32_t)drawable_w, (uint32_t)drawable_h,
+                        (uint32_t)drawable_w * 4u, sc, 0.0f, 1.0f,
+                        RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, raw, sz) == 0) {
+                    s_qa_wrote_scene_raw = 1;
+                }
+            }
+            free(raw);
+        }
+    }
+}
+
+static void qa_capture_post_postfx(int path, int postfx_ran) {
+    uint32_t frame_idx = 0;
+    if (!s_qa_hooks.wants_video_frame(&frame_idx)) return;
+    const float sc = (float)(s_out_scale > 0 ? s_out_scale : 1);
+
+    /* Record real active frame_graph_order for this frame. */
+    if (s_qa_hooks.set_frame_graph_order) {
+        const char *stages[24];
+        char custom_names[PFX_EXTRA + 1][64];
+        size_t n = 0;
+        size_t cidx = 0;
+        stages[n++] = (path == GL_PRES_CPU) ? "cpu_upload"
+                    : (path == GL_PRES_BLANK) ? "blank_clear"
+                    : "vram_draw";
+        stages[n++] = "present_compose";
+        if (postfx_ran) {
+            for (int i = 0; i < PFX_NSTAGES && n < 20; ++i) {
+                if (!pfx_stage_on(i)) continue;
+                if (i == PFX_STAGE_BLOOM) {
+                    stages[n++] = "bloom";
+                } else if (i == PFX_STAGE_AA) {
+                    stages[n++] = "fxaa";
+                } else if (i == PFX_STAGE_HQ) {
+                    stages[n++] = "fxaa_hq";
+                } else if (i == PFX_STAGE_USER && cidx < (PFX_EXTRA + 1)) {
+                    qa_stage_name_from_path(s_pfx_user_path, custom_names[cidx],
+                                            sizeof(custom_names[cidx]), "postfx_user");
+                    stages[n++] = custom_names[cidx++];
+                } else if (PFX_IS_EXTRA(i) && cidx < (PFX_EXTRA + 1)) {
+                    qa_stage_name_from_path(s_pfx_extra_path[i - PFX_STAGE_EXTRA0],
+                                            custom_names[cidx],
+                                            sizeof(custom_names[cidx]), "postfx_extra");
+                    stages[n++] = custom_names[cidx++];
+                }
+            }
+        }
+        if (s_hdr_on && n < 21) stages[n++] = "hdr";
+        stages[n++] = "ui_composite";
+        stages[n++] = "present_swap";
+        s_qa_hooks.set_frame_graph_order(stages, n);
+    }
+
+    /* depth: PGXP depth FBO readback (R32F top-down) when materialized/valid.
+     * sgl (gl_api_impl() == 1) only implements color readback, so skip depth there. */
+    GLuint dep_fbo = 0;
+    int dw = 0, dh = 0;
+    if (gl_api_impl() != 1) {
+        if (s_dep_ok && s_dep_fbo && s_dep_w > 0 && s_dep_h > 0) {
+            dep_fbo = s_dep_fbo; dw = s_dep_w; dh = s_dep_h;
+        } else if (s_dep2_fbo && s_dep2_w > 0 && s_dep2_h > 0 && s_dfill_valid) {
+            dep_fbo = s_dep2_fbo; dw = s_dep2_w; dh = s_dep2_h;
+        }
+    }
+    if (dep_fbo && dw > 0 && dh > 0) {
+        const size_t row_bytes = (size_t)dw * sizeof(float);
+        const size_t total_bytes = row_bytes * (size_t)dh;
+        float *tmp = (float *)malloc(total_bytes);
+        float *top = tmp ? (float *)malloc(total_bytes) : NULL;
+        if (tmp && top) {
+            (void)qa_drain_gl_errors();
+            p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER, dep_fbo);
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glPixelStorei(PSXGL_PACK_ROW_LENGTH, 0);
+            glReadPixels(0, 0, dw, dh, GL_DEPTH_COMPONENT, GL_FLOAT, tmp);
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            p_glBindFramebuffer(PSXGL_READ_FRAMEBUFFER, 0);
+            if (qa_drain_gl_errors() == 0) {
+                for (int row = 0; row < dh; ++row) {
+                    memcpy((uint8_t *)top + (size_t)row * row_bytes,
+                           (const uint8_t *)tmp + (size_t)(dh - 1 - row) * row_bytes,
+                           row_bytes);
+                }
+                (void)s_qa_hooks.write_buffer(
+                    frame_idx, RQA_SEM_DEPTH, RQA_FMT_R32F,
+                    (uint32_t)dw, (uint32_t)dh, (uint32_t)row_bytes,
+                    sc, 0.0f, 1.0f, RQA_FLAG_TOP_LEFT_ORIGIN, top, total_bytes);
+            }
+        }
+        free(top);
+        free(tmp);
+    }
+}
+
+static void qa_blit_osd_to_ui_plane(uint8_t *ui, int ww, int wh,
+                                    const uint32_t *px, int ow, int oh,
+                                    int dw, int dh, int vx, int vy, int blend) {
+    if (!ui || !px || ww <= 0 || wh <= 0 || ow <= 0 || oh <= 0 || dw <= 0 || dh <= 0)
+        return;
+    int eff_dw = dw, eff_dh = dh;
+    if (vx + eff_dw > ww) eff_dw = ww - vx;
+    if (vy + eff_dh > wh) eff_dh = wh - vy;
+    if (eff_dw <= 0 || eff_dh <= 0) return;
+
+    for (int dy = 0; dy < eff_dh; ++dy) {
+        const int ty = vy + dy;
+        if (ty < 0 || ty >= wh) continue;
+        int sy = (int)(((int64_t)dy * oh) / eff_dh);
+        if (sy < 0) sy = 0;
+        if (sy >= oh) sy = oh - 1;
+        for (int dx = 0; dx < eff_dw; ++dx) {
+            const int tx = vx + dx;
+            if (tx < 0 || tx >= ww) continue;
+            int sx = (int)(((int64_t)dx * ow) / eff_dw);
+            if (sx < 0) sx = 0;
+            if (sx >= ow) sx = ow - 1;
+            const uint32_t argb = px[(size_t)sy * (size_t)ow + (size_t)sx];
+            const uint8_t sr = (uint8_t)((argb >> 16) & 0xFFu);
+            const uint8_t sg = (uint8_t)((argb >> 8) & 0xFFu);
+            const uint8_t sb = (uint8_t)(argb & 0xFFu);
+            const uint8_t sa = blend ? (uint8_t)((argb >> 24) & 0xFFu) : 255u;
+            uint8_t *dst = ui + ((size_t)ty * (size_t)ww + (size_t)tx) * 4u;
+            if (!blend || sa == 255u) {
+                dst[0] = sr; dst[1] = sg; dst[2] = sb; dst[3] = 255u;
+            } else if (sa > 0u) {
+                const float fa = (float)sa / 255.0f;
+                const float da = (float)dst[3] / 255.0f;
+                const float oa = fa + da * (1.0f - fa);
+                if (oa > 0.0f) {
+                    dst[0] = (uint8_t)(((float)sr * fa + (float)dst[0] * da * (1.0f - fa)) / oa + 0.5f);
+                    dst[1] = (uint8_t)(((float)sg * fa + (float)dst[1] * da * (1.0f - fa)) / oa + 0.5f);
+                    dst[2] = (uint8_t)(((float)sb * fa + (float)dst[2] * da * (1.0f - fa)) / oa + 0.5f);
+                    dst[3] = (uint8_t)(oa * 255.0f + 0.5f);
+                }
+            }
+        }
+    }
+}
 
 /* tb_mask / check are the batch's set-mask and the mask-check state it was
  * drawn under; track_stencil lets the canonical pass record deferred stencil
@@ -12223,6 +12490,40 @@ static void gl_swap_with_osd(void) {
 #endif
     s_hdr_overlay = 0;
     s_hdr_ov_on = 0;
+    uint32_t qa_frame = 0;
+    const int qa_cap = (s_qa_hooks_on && !s_fg_presenting && s_ctx && s_win &&
+                        s_qa_hooks.wants_video_frame(&qa_frame));
+    uint8_t *qa_postfx_buf = NULL;
+    uint8_t *qa_ui_buf = NULL;
+    int qa_w = 0, qa_h = 0, qa_ui_drawn = 0;
+    const float qa_sc = (float)(s_out_scale > 0 ? s_out_scale : 1);
+    if (qa_cap) {
+        SDL_GL_GetDrawableSize(s_win, &qa_w, &qa_h);
+        if (qa_w > 0 && qa_h > 0) {
+            const size_t sz = (size_t)qa_w * (size_t)qa_h * 4u;
+            qa_postfx_buf = (uint8_t *)malloc(sz);
+            if (qa_postfx_buf && qa_read_rgba8_topdown(0, 0, 0, qa_w, qa_h, qa_postfx_buf)) {
+                (void)s_qa_hooks.write_buffer(
+                    qa_frame, RQA_SEM_SCENE_POSTFX, RQA_FMT_RGBA8_UNORM,
+                    (uint32_t)qa_w, (uint32_t)qa_h, (uint32_t)qa_w * 4u, qa_sc,
+                    0.0f, 1.0f, RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB,
+                    qa_postfx_buf, sz);
+                if (!s_qa_wrote_scene_raw) {
+                    (void)s_qa_hooks.write_buffer(
+                        qa_frame, RQA_SEM_SCENE_RAW, RQA_FMT_RGBA8_UNORM,
+                        (uint32_t)qa_w, (uint32_t)qa_h, (uint32_t)qa_w * 4u, qa_sc,
+                        0.0f, 1.0f, RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB,
+                        qa_postfx_buf, sz);
+                    if (s_qa_hooks.set_frame_graph_order) {
+                        const char *def_stages[] = {
+                            "present_compose", "ui_composite", "present_swap"
+                        };
+                        s_qa_hooks.set_frame_graph_order(def_stages, 3);
+                    }
+                }
+            }
+        }
+    }
     if (s_present_prog && s_ctx) {
         int ww = 0, wh = 0;
         SDL_GL_GetDrawableSize(s_win, &ww, &wh);
@@ -12235,14 +12536,27 @@ static void gl_swap_with_osd(void) {
             if (ui < 1) ui = 1;
             if (ui > 8) ui = 8;
             margin = 8 * ui;
-            if (ov_image(0, &px, &ow, &oh) && px)
+            if (ov_image(0, &px, &ow, &oh) && px) {
                 gl_draw_osd_image(px, ow, oh, ow * ui, oh * ui,
                                   margin, margin, ww, wh);
+                if (qa_cap && qa_w == ww && qa_h == wh) {
+                    if (!qa_ui_buf) qa_ui_buf = (uint8_t *)calloc((size_t)ww * (size_t)wh, 4u);
+                    qa_blit_osd_to_ui_plane(qa_ui_buf, ww, wh, px, ow, oh,
+                                            ow * ui, oh * ui, margin, margin, 0);
+                    qa_ui_drawn = 1;
+                }
+            }
             if (ov_image(1, &px, &ow, &oh) && px) {
                 const int dw = ow * ui, dh = oh * ui;
                 int vx = (ww > dw + margin) ? (ww - dw - margin) : margin;
                 int vy = (wh > dh) ? ((wh - dh) / 2) : margin;
                 gl_draw_osd_image(px, ow, oh, dw, dh, vx, vy, ww, wh);
+                if (qa_cap && qa_w == ww && qa_h == wh) {
+                    if (!qa_ui_buf) qa_ui_buf = (uint8_t *)calloc((size_t)ww * (size_t)wh, 4u);
+                    qa_blit_osd_to_ui_plane(qa_ui_buf, ww, wh, px, ow, oh,
+                                            dw, dh, vx, vy, 0);
+                    qa_ui_drawn = 1;
+                }
             }
             if (ov_image(2, &px, &ow, &oh) && px) {
                 float slide = ov_rewind_slide();
@@ -12252,11 +12566,23 @@ static void gl_swap_with_osd(void) {
                 if (dh < 8) dh = oh;
                 vy = wh - (int)((float)dh * slide + 0.5f);
                 gl_draw_osd_image(px, ow, oh, dw, dh, 0, vy, ww, wh);
+                if (qa_cap && qa_w == ww && qa_h == wh) {
+                    if (!qa_ui_buf) qa_ui_buf = (uint8_t *)calloc((size_t)ww * (size_t)wh, 4u);
+                    qa_blit_osd_to_ui_plane(qa_ui_buf, ww, wh, px, ow, oh,
+                                            dw, dh, 0, vy, 0);
+                    qa_ui_drawn = 1;
+                }
                 s_hdr_overlay = 1;
             }
             if (ov_image(3, &px, &ow, &oh) && px) {
                 const int blend = ov_savestate_blend();
                 gl_draw_osd_image_blend(px, ow, oh, ww, wh, 0, 0, ww, wh, blend);
+                if (qa_cap && qa_w == ww && qa_h == wh) {
+                    if (!qa_ui_buf) qa_ui_buf = (uint8_t *)calloc((size_t)ww * (size_t)wh, 4u);
+                    qa_blit_osd_to_ui_plane(qa_ui_buf, ww, wh, px, ow, oh,
+                                            ww, wh, 0, 0, blend);
+                    qa_ui_drawn = 1;
+                }
                 if (blend && s_hdr_on) {   /* see-through canvas: its alpha for the HDR pass */
                     if (!s_hdr_ov_tex) glGenTextures(1, &s_hdr_ov_tex);
                     p_glActiveTexture(PSXGL_TEXTURE0);
@@ -12284,6 +12610,46 @@ static void gl_swap_with_osd(void) {
             ptr_draw(ww, wh);   /* a title's mouse pointer, last */
         }
     }
+    if (qa_cap && qa_w > 0 && qa_h > 0) {
+        const size_t sz = (size_t)qa_w * (size_t)qa_h * 4u;
+        uint8_t *qa_final_buf = (uint8_t *)malloc(sz);
+        if (qa_final_buf && qa_read_rgba8_topdown(0, 0, 0, qa_w, qa_h, qa_final_buf)) {
+            (void)s_qa_hooks.write_buffer(
+                qa_frame, RQA_SEM_FINAL, RQA_FMT_RGBA8_UNORM,
+                (uint32_t)qa_w, (uint32_t)qa_h, (uint32_t)qa_w * 4u, qa_sc,
+                0.0f, 1.0f, RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB,
+                qa_final_buf, sz);
+            if (qa_postfx_buf) {
+                const size_t npix = (size_t)qa_w * (size_t)qa_h;
+                for (size_t p = 0; p < npix; ++p) {
+                    const size_t o = p * 4u;
+                    if (qa_final_buf[o + 0] != qa_postfx_buf[o + 0] ||
+                        qa_final_buf[o + 1] != qa_postfx_buf[o + 1] ||
+                        qa_final_buf[o + 2] != qa_postfx_buf[o + 2]) {
+                        if (!qa_ui_buf) qa_ui_buf = (uint8_t *)calloc(npix, 4u);
+                        if (qa_ui_buf && qa_ui_buf[o + 3] == 0u) {
+                            qa_ui_buf[o + 0] = qa_final_buf[o + 0];
+                            qa_ui_buf[o + 1] = qa_final_buf[o + 1];
+                            qa_ui_buf[o + 2] = qa_final_buf[o + 2];
+                            qa_ui_buf[o + 3] = 255u;
+                            qa_ui_drawn = 1;
+                        }
+                    }
+                }
+            }
+            if (qa_ui_drawn && qa_ui_buf) {
+                (void)s_qa_hooks.write_buffer(
+                    qa_frame, RQA_SEM_UI_PLANE, RQA_FMT_RGBA8_UNORM,
+                    (uint32_t)qa_w, (uint32_t)qa_h, (uint32_t)qa_w * 4u, qa_sc,
+                    0.0f, 1.0f, RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB,
+                    qa_ui_buf, sz);
+            }
+        }
+        free(qa_final_buf);
+        (void)qa_drain_gl_errors();
+    }
+    free(qa_ui_buf);
+    free(qa_postfx_buf);
     if (!rth_replaying()) host_osd_present_done();   /* replay: done at record */
     /* present_shot (GL backend): the default framebuffer now holds the composed
      * frame — display quad fitted to the window, plus OSD — so this is the only
@@ -12397,6 +12763,11 @@ static void gl_swap_with_osd(void) {
      * kept; fg_present_real swaps it later. */
     if (s_fg_capture_real && fg_keep_real()) return;
     gl_swap_now(s_fg_presenting);
+    if (s_qa_hooks_on && !s_fg_presenting) {
+        s_qa_wrote_scene_raw = 0;
+        if (s_qa_hooks.on_frame_presented)
+            s_qa_hooks.on_frame_presented();
+    }
 }
 
 /* Performance summary (gl_renderer_present_pacing): every swap's time

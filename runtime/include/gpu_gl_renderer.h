@@ -861,6 +861,29 @@ int  gl_renderer_window_to_display(float x, float y, float *dx, float *dy);
 void gl_renderer_ring_capture(uint32_t frame, int wide, int base_x, int disp_y, int disp_h,
                               int cx, int cy, int cw, int ch);
 
+/* Deterministic agy-vision (--qa-dump) pass capture callbacks. NULL/unset = zero
+ * link dependencies and zero overhead for normal runs and GL fixture tests. */
+typedef struct GlQaDumpHooks {
+    int  (*wants_video_frame)(uint32_t *out_frame_index);
+    void (*set_frame_graph_order)(const char *const *stages, size_t count);
+    int  (*write_buffer)(uint32_t frame_index,
+                         uint16_t semantic,
+                         uint16_t pixel_format,
+                         uint32_t width,
+                         uint32_t height,
+                         uint32_t row_pitch_bytes,
+                         float scale_factor,
+                         float depth_near,
+                         float depth_far,
+                         uint32_t flags,
+                         const void *payload,
+                         size_t payload_size);
+    void (*on_frame_presented)(void);
+    void (*note_gl_error)(void);
+} GlQaDumpHooks;
+
+void gl_renderer_set_qa_dump_hooks(const GlQaDumpHooks *hooks);
+
 #ifdef __cplusplus
 }
 #endif

@@ -472,6 +472,7 @@ set(PSXRECOMP_RUNTIME_SOURCES
     ${PSXRECOMP_ROOT}/runtime/src/savestate.c
     ${PSXRECOMP_ROOT}/runtime/src/video_texture_filter.c
     ${PSXRECOMP_ROOT}/runtime/src/video_telemetry.cpp
+    ${PSXRECOMP_ROOT}/runtime/src/qa_dump.cpp
     ${PSXRECOMP_ROOT}/runtime/src/psx_savestate_menu.c
     ${PSXRECOMP_ROOT}/runtime/src/bug_report.c
     ${PSXRECOMP_ROOT}/runtime/src/bug_report_ui.cpp

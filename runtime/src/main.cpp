@@ -34,6 +34,7 @@
 #include "starvation_ring.h"
 #include "load_accel.h"
 #include "savestate.h"
+#include "qa_dump.h"
 #include "psx_rewind.h"
 #include "psx_savestate_menu.h"
 #include "bug_report.h"
@@ -1325,6 +1326,8 @@ extern "C" void psx_frontend_on_savestate_refused(int is_load, int slot,
     host_osd_push(reason, 3000);
 }
 
+static void qa_dump_capture_baseline_if_needed(void);
+
 extern "C" void psx_frontend_on_savestate_loaded(void) {
     psx_projection_reset_session();
     psx_local_mouse_reset();
@@ -1348,6 +1351,8 @@ extern "C" void psx_frontend_on_savestate_loaded(void) {
      * depth24 is on so we don't full-black the first post-load presents. */
     gpu_depth24_on_savestate_loaded();
     s_d24_cutover_blank = 0;
+    qa_dump_on_state_loaded();
+    qa_dump_capture_baseline_if_needed();
     s_d24_saw_gap = 0;
     s_d24_prev_mdec = gpu_display_is_depth24() ? 1 : 0;
     /* Depth24 load skipped framebuffer-sized CPU→GPU uploads — including the
@@ -3114,6 +3119,56 @@ static void software_present_with_telemetry(SDL_Renderer *renderer) {
 #else
     SDL_GetRendererOutputSize(renderer, &width, &height);
 #endif
+    uint32_t qa_frame = 0;
+    if (qa_dump_wants_video_frame(&qa_frame)) {
+        int ow = 0, oh = 0;
+        uint8_t *packed = nullptr;
+#if defined(PSX_SDL3)
+        SDL_Surface *surf = SDL_RenderReadPixels(renderer, NULL);
+        if (surf) {
+            SDL_Surface *conv = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
+            SDL_DestroySurface(surf);
+            if (conv) {
+                ow = conv->w; oh = conv->h;
+                packed = (uint8_t *)std::malloc((size_t)ow * (size_t)oh * 4u);
+                if (packed) {
+                    for (int y = 0; y < oh; ++y)
+                        std::memcpy(packed + (size_t)y * (size_t)ow * 4u,
+                                    (const uint8_t *)conv->pixels + (size_t)y * (size_t)conv->pitch,
+                                    (size_t)ow * 4u);
+                }
+                SDL_DestroySurface(conv);
+            }
+        }
+#else
+        if (width > 0 && height > 0) {
+            ow = width; oh = height;
+            packed = (uint8_t *)std::malloc((size_t)ow * (size_t)oh * 4u);
+            if (packed && SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_RGBA32,
+                                               packed, ow * 4) != 0) {
+                std::free(packed);
+                packed = nullptr;
+            }
+        }
+#endif
+        if (packed && ow > 0 && oh > 0) {
+            const size_t sz = (size_t)ow * (size_t)oh * 4u;
+            const float sc = (float)(gr_scale() > 0 ? gr_scale() : 1);
+            const char *sw_stages[] = {
+                "vram_draw", "present_compose", "ui_composite", "present_swap"
+            };
+            qa_dump_set_frame_graph_order(sw_stages, 4);
+            (void)qa_dump_write_buffer(
+                qa_frame, RQA_SEM_SCENE_RAW, RQA_FMT_RGBA8_UNORM,
+                (uint32_t)ow, (uint32_t)oh, (uint32_t)ow * 4u, sc, 0.0f, 1.0f,
+                RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, packed, sz);
+            (void)qa_dump_write_buffer(
+                qa_frame, RQA_SEM_FINAL, RQA_FMT_RGBA8_UNORM,
+                (uint32_t)ow, (uint32_t)oh, (uint32_t)ow * 4u, sc, 0.0f, 1.0f,
+                RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, packed, sz);
+        }
+        std::free(packed);
+    }
     psx_video_telemetry_compose(PSX_VIDEO_SOFTWARE, gr_scale(), 0, 0,
                                width, height, 0, 0);
 #if defined(PSX_SDL3)
@@ -3122,6 +3177,9 @@ static void software_present_with_telemetry(SDL_Renderer *renderer) {
     SDL_RenderPresent(renderer);
     psx_video_telemetry_present(-1); // SDL2's API has no return status.
 #endif
+    if (qa_dump_enabled()) {
+        qa_dump_on_frame_presented();
+    }
 }
 #endif
 
@@ -4951,7 +5009,8 @@ static void update_turbo_fastpath_state(int turbo_active) {
      * user/benchmark Turbo (never 1x presentation fast-forward / turbo-loads). */
     const int explicit_turbo = (s_pm_fast_forward || g_turbo_benchmark_mode) ? 1 : 0;
     g_psx_icache_turbo_skip = (allowed && explicit_turbo && g_cfg_turbo_icache_fast) ? 1u : 0u;
-    spu_set_turbo_decimate(allowed && !g_golden_on && (!sdl_audio_device || !at_needs_grain_window()));
+    spu_set_turbo_decimate(allowed && !g_golden_on && !qa_dump_enabled() &&
+                           (!sdl_audio_device || !at_needs_grain_window()));
 }
 
 static void spu_thread_host_sink(const int16_t *pcm, int frames, void *userdata) {
@@ -5215,6 +5274,46 @@ extern "C" int psx_audio_out_stats(double *fill_ms, double *target_ms,
     *overflow_drops = st.overflow_drops;
     *correction = st.last_correction;
     return 1;
+}
+
+static uint64_t qa_dump_collect_audio_underruns(void) {
+    uint64_t total = g_legacy_underruns;
+    if (s_drc_ready) {
+        rab_stats st{};
+        if (sdl_audio_device) psx_sdl_audio_lock(sdl_audio_device);
+        rab_get_stats(&s_drc, &st);
+        if (sdl_audio_device) psx_sdl_audio_unlock(sdl_audio_device);
+        total += st.underrun_events;
+    }
+    return total;
+}
+
+static void qa_dump_capture_baseline_if_needed(void) {
+    if (qa_dump_enabled() && qa_dump_take_need_baseline()) {
+        qa_dump_set_telemetry_baseline(0u, 0u, qa_dump_collect_audio_underruns());
+    }
+}
+
+static void qa_dump_service_vblank(void) {
+    if (!qa_dump_enabled()) return;
+    if (qa_dump_phase() == QA_DUMP_WAIT_STATE && savestate_take_load_failed()) {
+        qa_dump_on_state_failed("savestate_poll rejected --state .pst image");
+    }
+    qa_dump_capture_baseline_if_needed();
+    qa_dump_update_telemetry(0u, 0u, qa_dump_collect_audio_underruns());
+    if (qa_dump_phase() == QA_DUMP_ERROR) {
+        shutdown_runtime();
+        std::fflush(stdout);
+        std::fflush(stderr);
+        std::_Exit(1);
+    }
+    if (qa_dump_is_ready_to_finalize()) {
+        const int rc = qa_dump_finalize();
+        shutdown_runtime();
+        std::fflush(stdout);
+        std::fflush(stderr);
+        std::_Exit(rc == 0 ? 0 : 1);
+    }
 }
 
 /* Lightweight production-safe cadence probe. Unlike the TCP debug build this
@@ -11009,6 +11108,81 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
 #ifndef PSX_NO_DEBUG_TOOLS
         headless_present_image_ring_capture();
 #endif
+        if (qa_dump_enabled()) {
+#ifndef PSX_SDL_NO_RENDER
+            if (g_headless_opengl && g_gl_active) {
+                GpuDisplayInfo di{};
+                gpu_get_display_info(&di);
+                if (di.disabled || di.width == 0 || di.height == 0) {
+                    gl_renderer_present_blank();
+                } else if (di.depth24) {
+                    const uint32_t present_h = psx_display_present_height(
+                        di.depth24, di.height, di.screen_height);
+                    const size_t staging_pixels =
+                        (size_t)di.width * std::max(di.height, present_h);
+                    if (ensure_sdl_pixel_buf_capacity(staging_pixels)) {
+                        depth24_stage_scanout(&di, sdl_pixel_buf, di.width);
+                        gl_renderer_set_fmv_filter(g_video_fmv_filter);
+                        gl_renderer_note_present_depth24(1);
+                        gl_renderer_present(sdl_pixel_buf, (int)di.width, (int)present_h,
+                                            g_video_aa ? 1 : 0, 1, 0);
+                    } else {
+                        gl_renderer_present_blank();
+                    }
+                } else {
+                    const bool fmv_frame = !g_ws_engaged || gpu_ws_present_native_43() != 0;
+                    const bool wide_present = (!fmv_frame && g_ws_engaged &&
+                                               ws_native_wide_active() && gr_wide_supported());
+                    if (!wide_present ||
+                        !gl_renderer_present_wide_fbo((int)di.display_x, (int)di.display_y,
+                                                      (int)di.height, g_video_aa ? 1 : 0)) {
+                        gl_renderer_present_vram((int)di.display_x, (int)di.display_y,
+                                                 (int)di.width, (int)di.height,
+                                                 g_video_aa ? 1 : 0, fmv_frame ? 1 : 0);
+                    }
+                }
+            } else
+#endif
+            {
+                uint32_t qa_frame = 0;
+                if (qa_dump_wants_video_frame(&qa_frame)) {
+                    GpuDisplayInfo di{};
+                    gpu_get_display_info(&di);
+                    const uint32_t w = (!di.disabled && di.width > 0) ? di.width : 320u;
+                    const uint32_t h = (!di.disabled && di.height > 0) ? di.height : 240u;
+                    const size_t sz = (size_t)w * (size_t)h * 4u;
+                    std::vector<uint8_t> rgba(sz, 0u);
+                    if (!di.disabled && di.width > 0 && di.height > 0) {
+                        for (uint32_t py = 0; py < h; ++py) {
+                            for (uint32_t px = 0; px < w; ++px) {
+                                uint8_t r = 0, g = 0, b = 0;
+                                gpu_display_pixel_rgb(&di, px, py, &r, &g, &b);
+                                const size_t off = ((size_t)py * (size_t)w + (size_t)px) * 4u;
+                                rgba[off + 0] = r; rgba[off + 1] = g;
+                                rgba[off + 2] = b; rgba[off + 3] = 255u;
+                            }
+                        }
+                    } else {
+                        for (size_t i = 3; i < sz; i += 4u) rgba[i] = 255u;
+                    }
+                    const char *hl_stages[] = { "vram_draw", "present_swap" };
+                    qa_dump_set_frame_graph_order(hl_stages, 2);
+                    (void)qa_dump_write_buffer(
+                        qa_frame, RQA_SEM_NATIVE_1X, RQA_FMT_RGBA8_UNORM,
+                        w, h, w * 4u, 1.0f, 0.0f, 1.0f,
+                        RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, rgba.data(), sz);
+                    (void)qa_dump_write_buffer(
+                        qa_frame, RQA_SEM_SCENE_RAW, RQA_FMT_RGBA8_UNORM,
+                        w, h, w * 4u, 1.0f, 0.0f, 1.0f,
+                        RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, rgba.data(), sz);
+                    (void)qa_dump_write_buffer(
+                        qa_frame, RQA_SEM_FINAL, RQA_FMT_RGBA8_UNORM,
+                        w, h, w * 4u, 1.0f, 0.0f, 1.0f,
+                        RQA_FLAG_TOP_LEFT_ORIGIN | RQA_FLAG_SRGB, rgba.data(), sz);
+                }
+                qa_dump_on_frame_presented();
+            }
+        }
         ep.skip_pace = 1;
         return ep;
     }
@@ -11185,10 +11359,12 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
             turbo_load_paced = true;
         }
         const int TL_PRESENT_EVERY = 30;
-        s_turbo_present_skip = (s_turbo_present_skip + 1) % TL_PRESENT_EVERY;
-        if (s_turbo_present_skip != 0) {
-            ep.skip_pace = 1;
-            return ep;
+        if (!qa_dump_enabled()) {
+            s_turbo_present_skip = (s_turbo_present_skip + 1) % TL_PRESENT_EVERY;
+            if (s_turbo_present_skip != 0) {
+                ep.skip_pace = 1;
+                return ep;
+            }
         }
     }
 
@@ -11205,10 +11381,12 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
             latency_ring_mark(LAT_PACED);
             turbo_load_paced = true;
         }
-        s_hidden_ff_present_skip = (s_hidden_ff_present_skip + 1) % 30;
-        if (s_hidden_ff_present_skip != 0) {
-            ep.skip_pace = 1;
-            return ep;
+        if (!qa_dump_enabled()) {
+            s_hidden_ff_present_skip = (s_hidden_ff_present_skip + 1) % 30;
+            if (s_hidden_ff_present_skip != 0) {
+                ep.skip_pace = 1;
+                return ep;
+            }
         }
     }
 
@@ -11217,10 +11395,12 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
      * the window keeps pumping and never looks hung during the brief skip. */
     if (fmv_skip_active) {
         const int FMV_PRESENT_EVERY = 30;
-        s_fmv_skip_present_skip = (s_fmv_skip_present_skip + 1) % FMV_PRESENT_EVERY;
-        if (s_fmv_skip_present_skip != 0) {
-            ep.skip_pace = 1;
-            return ep;
+        if (!qa_dump_enabled()) {
+            s_fmv_skip_present_skip = (s_fmv_skip_present_skip + 1) % FMV_PRESENT_EVERY;
+            if (s_fmv_skip_present_skip != 0) {
+                ep.skip_pace = 1;
+                return ep;
+            }
         }
     }
 
@@ -12650,10 +12830,12 @@ static void sdl_vblank_present(void) {
     PERF_END(PM_VBLANK);
 }
 static void sdl_vblank_present_(void) {
+    qa_dump_capture_baseline_if_needed();
     sync_guest_cadence_to_video_standard();
     NetplayVblankEpilogue ep = sdl_vblank_present_body();
     /* turbo draw skip (gpu.c): off with the turbo, and after a few VBlanks with no flip */
-    gpu_draw_skip_vblank(s_presentation_fast_forward || turbo_draw_skip_mode() == 2);
+    gpu_draw_skip_vblank(!qa_dump_enabled() &&
+                         (s_presentation_fast_forward || turbo_draw_skip_mode() == 2));
     PERF_BEGIN(PM_PRESENT);
     render_thread_vblank();
     PERF_END(PM_PRESENT);
@@ -12662,6 +12844,7 @@ static void sdl_vblank_present_(void) {
      * on the same VBlank boundary (BB fast-poll tails forked #2 vs #3). */
     psx_selfcheck_flush_load();
     dynres_tick();   /* after the present: a scale step lands between frames */
+    qa_dump_service_vblank();
     if (!ep.do_epilogue)
         return;
     if (!psx_return_to_lobby_requested())
@@ -19310,6 +19493,9 @@ int main(int argc, char** argv) {
      *   --net-session-id N  must match peer (default 1)
      *   <positional>        deprecated alias for --bios
      * No --game-root flag: that remains config-driven. */
+    if (qa_dump_init_cli(argc, (const char *const *)argv) < 0) {
+        return 1;
+    }
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) {
             bios_path = consume_path_arg(i);
@@ -19386,6 +19572,19 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(argv[i], "--net-session-id") == 0 && i + 1 < argc) {
             net_cfg.enabled = 1;
             net_cfg.session_id = (uint32_t)std::strtoul(argv[++i], nullptr, 10);
+        } else if ((std::strcmp(argv[i], "--state") == 0 ||
+                    std::strcmp(argv[i], "--qa-dump") == 0 ||
+                    std::strcmp(argv[i], "--qa-warmup") == 0 ||
+                    std::strcmp(argv[i], "--qa-frames") == 0 ||
+                    std::strcmp(argv[i], "--qa-audio-ms") == 0) && i + 1 < argc) {
+            ++i; /* consumed by qa_dump_init_cli */
+        } else if (std::strncmp(argv[i], "--state=", 8) == 0 ||
+                   std::strncmp(argv[i], "--qa-dump=", 10) == 0 ||
+                   std::strncmp(argv[i], "--qa-warmup=", 12) == 0 ||
+                   std::strncmp(argv[i], "--qa-frames=", 12) == 0 ||
+                   std::strncmp(argv[i], "--qa-audio-ms=", 14) == 0 ||
+                   std::strcmp(argv[i], "--qa-headless") == 0) {
+            /* consumed by qa_dump_init_cli */
         } else if (argv[i][0] != '-') {
             /* The positional BIOS alias predates the named CLI. Consume it at
              * most once. In particular, never let a stray split argument
@@ -19406,6 +19605,13 @@ int main(int argc, char** argv) {
         if (e[0] && e[0] != '0') {
             g_headless = 1;
             force_no_launcher = true;
+        }
+    }
+    if (qa_dump_enabled() || qa_dump_headless_requested()) {
+        force_launcher = false;
+        force_no_launcher = true;
+        if (!g_headless) {
+            g_hidden_window = 1;
         }
     }
 
@@ -22141,6 +22347,11 @@ session_reboot:
     memory_init(bios_path_str.c_str());
     if (g_headless_opengl && g_video_renderer != 3) g_video_renderer = 1;
     video_renderer_settle();
+    if (qa_dump_enabled() && g_video_renderer == 2) {
+        std::fprintf(stderr, "qa-dump: Vulkan renderer does not support --qa-dump pass capture; "
+                             "falling back to OpenGL.\n");
+        g_video_renderer = 1;
+    }
     if (net_cfg.enabled && !psx_mod_netplay_renderer_allowed(g_video_renderer)) {
         std::fprintf(stderr, "psxrecomp: this title's netplay profile requires OpenGL "
                              "retained textures; select the OpenGL renderer\n");
@@ -22407,6 +22618,29 @@ session_reboot:
     }
     if (const char* e = std::getenv("PSX_RENDER_THREAD_FRAMES"))
         g_render_thread_frames = std::atoi(e) > 0 ? std::atoi(e) : 2;
+    if (qa_dump_enabled()) {
+        /* Enforce deterministic single-thread capture after all env overrides. */
+        g_frame_generation = 0;
+        g_frame_generation_pref = 0;
+        g_frame_interpolation = 0;
+        g_render_thread = 0;
+        g_render_thread_pref = 0;
+        g_present_thread = 0;
+        g_present_thread_pref = 0;
+        g_video_dynres = 0;
+        g_video_dynres_env = 0;
+        g_turbo_benchmark_mode = 0;
+        spu_set_turbo_decimate(0);
+        s_turbo_present_skip = 0;
+        GlQaDumpHooks qa_gl_hooks{};
+        qa_gl_hooks.wants_video_frame     = qa_dump_wants_video_frame;
+        qa_gl_hooks.set_frame_graph_order = qa_dump_set_frame_graph_order;
+        qa_gl_hooks.write_buffer          = qa_dump_write_buffer;
+        qa_gl_hooks.on_frame_presented    = qa_dump_on_frame_presented;
+        qa_gl_hooks.note_gl_error         = qa_dump_note_gl_error;
+        gl_renderer_set_qa_dump_hooks(&qa_gl_hooks);
+        spu_set_preclamp_tap(qa_dump_spu_tap_cb, nullptr);
+    }
     /* Scanlines: env override wins over config, same as the corrections above,
      * so a headless/free-run boot can be captured with the effect armed from the
      * first present. PSX_SCANLINES=0/1; PSX_SCANLINE_STRENGTH=0..1. Pushed to the
@@ -23464,6 +23698,39 @@ session_reboot:
                 } else if (savestate_request_load(slot)) {
                     std::fprintf(stdout, "psxrecomp: PSX_LOAD_SLOT=%d staged\n", slot);
                 }
+            }
+        }
+    }
+    if (qa_dump_enabled()) {
+        qa_dump_set_backend(g_gl_active ? "opengl"
+                          : g_vk_active ? "vulkan"
+                          : g_headless  ? "headless"
+                                        : "software");
+        qa_dump_capture_baseline_if_needed();
+        if (qa_dump_state_path() != nullptr) {
+            if (game_entry_pc == 0) {
+                const char* bios_token =
+                    psx_bios_image.image_bundled ? "openbios" : "scph1001";
+                uint32_t openbios_ws = 0;
+                if (const PsxBiosBackend* bundled = psx_bios_bundled()) {
+                    if (bundled->image) openbios_ws = bundled->image->image_wordsum;
+                }
+                savestate_configure(memcard_dir.string().c_str(),
+                                    memory_get_bios_checksum(), game_entry_pc,
+                                    bios_token, openbios_ws);
+            }
+            uint8_t *state_bytes = nullptr;
+            size_t state_size = 0;
+            if (!qa_dump_read_state_file(&state_bytes, &state_size)) {
+                shutdown_runtime();
+                return 1;
+            }
+            const int staged = savestate_request_load_blob_protocol(state_bytes, state_size);
+            std::free(state_bytes);
+            if (!staged) {
+                qa_dump_on_state_failed("savestate_request_load_blob_protocol refused --state");
+                shutdown_runtime();
+                return 1;
             }
         }
     }

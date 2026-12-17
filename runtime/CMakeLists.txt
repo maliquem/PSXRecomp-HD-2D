@@ -2177,6 +2177,22 @@ if(BUILD_TESTING)
     add_test(NAME postfx_chain_test COMMAND postfx_chain_test
              WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
+    # Deterministic agy-vision (--qa-dump) coordinator + SPU Float32 pre-clamp tap.
+    add_executable(qa_dump_test
+        tests/test_qa_dump.cpp
+        src/qa_dump.cpp
+        src/spu.c
+        src/crc32.c)
+    target_include_directories(qa_dump_test PRIVATE include)
+    target_compile_features(qa_dump_test PRIVATE cxx_std_17)
+    if(MINGW AND PSX_STATIC_RUNTIME)
+        target_link_options(qa_dump_test PRIVATE -static -static-libgcc -static-libstdc++)
+    endif()
+    if(NOT MSVC)
+        target_link_libraries(qa_dump_test PRIVATE m)
+    endif()
+    add_test(NAME qa_dump_test COMMAND qa_dump_test)
+
     # Render-pass time freeze against mock devices (psx_cycles.c only).
     add_executable(render_pass_freeze_test
         tests/test_render_pass_freeze.c

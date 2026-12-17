@@ -29,6 +29,11 @@ void spu_set_output_gate(int (*suppressed)(void));
 void spu_set_turbo_decimate(int enabled);
 int  spu_get_turbo_decimate(void);
 
+/* Pre-clamp IEEE Float32 stereo mixer tap (44100 Hz, captured before 16-bit
+ * bus saturation with main L/R volume applied in float). NULL disables tap. */
+typedef void (*SpuPreclampTapFn)(const float *interleaved_lr, int frames, void *user);
+void spu_set_preclamp_tap(SpuPreclampTapFn fn, void *user);
+
 typedef struct SpuDebugInfo {
     uint32_t ctrl;
     uint32_t active_mask;

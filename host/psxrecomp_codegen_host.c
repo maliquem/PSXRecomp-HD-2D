@@ -5343,7 +5343,7 @@ static void host_selfcheck_or_return(const PsxrecompCodegenHostConfig* cfg,
 static int handover_adds_launcher(int argc, char** argv) {
     static const char* const keep_args_only[] = {
         "--launcher", "--no-launcher", "--headless", "--headless-opengl",
-        "--hidden-window",
+        "--hidden-window", "--qa-headless", "--qa-dump",
     };
     const char* headless = getenv("PSX_HEADLESS");
     int i;
@@ -5353,6 +5353,8 @@ static int handover_adds_launcher(int argc, char** argv) {
             if (strcmp(argv[i], keep_args_only[k]) == 0)
                 return 0;
         }
+        if (strncmp(argv[i], "--qa-dump=", 10) == 0)
+            return 0;
     }
     if (getenv("PSX_NO_LAUNCHER"))
         return 0;
